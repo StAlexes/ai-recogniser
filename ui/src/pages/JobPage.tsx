@@ -1381,8 +1381,30 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
         </MessageBar>
       ) : null}
 
-      <section className="job-toolbar surface" aria-label="Действия с задачей">
+      {/* В режиме проверки тулбар не нужен: всё нужное — в панели проверки. */}
+      {!reviewMode ? (
+        <section className="job-toolbar surface" aria-label="Действия с задачей">
         <div className="job-toolbar-actions">
+          {job !== null ? (
+            <span className="job-profile-inline" aria-label="Группа параметров диаризации">
+              <span className="job-profile-label">Группа параметров:</span>
+              <Dropdown
+                aria-label="Группа параметров диаризации для этой задачи"
+                value={profileLabel}
+                selectedOptions={[profileValue]}
+                disabled={stageBusy !== null || profileOptions.length <= 1}
+                onOptionSelect={(_event, data) => {
+                  void handleProfileSelect(data.optionValue);
+                }}
+              >
+                {profileOptions.map((option) => (
+                  <Option key={option.value} value={option.value}>
+                    {option.label}
+                  </Option>
+                ))}
+              </Dropdown>
+            </span>
+          ) : null}
           <Button
             size="small"
             icon={<FolderOpenRegular />}
@@ -1428,26 +1450,6 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
           >
             Копировать
           </Button>
-          {job !== null ? (
-            <span className="job-profile-inline" aria-label="Группа параметров диаризации">
-              <span className="job-profile-label">Группа параметров:</span>
-              <Dropdown
-                aria-label="Группа параметров диаризации для этой задачи"
-                value={profileLabel}
-                selectedOptions={[profileValue]}
-                disabled={stageBusy !== null || profileOptions.length <= 1}
-                onOptionSelect={(_event, data) => {
-                  void handleProfileSelect(data.optionValue);
-                }}
-              >
-                {profileOptions.map((option) => (
-                  <Option key={option.value} value={option.value}>
-                    {option.label}
-                  </Option>
-                ))}
-              </Dropdown>
-            </span>
-          ) : null}
           {job !== null && isActive(job.status) ? (
             <Button
               appearance="subtle"
@@ -1516,7 +1518,8 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
             Глобальная группа: {globalGroupLabel}
           </span>
         ) : null}
-      </section>
+        </section>
+      ) : null}
 
       {job !== null && isActive(job.status) ? (
         <div className="transcript-progress job-live-progress" role="status" aria-live="polite">
@@ -1533,6 +1536,8 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
           className="transcript-panel job-transcript-panel surface"
           aria-labelledby="job-result-title"
         >
+          {/* В режиме проверки шапка с кнопкой и переключателем вида — лишняя. */}
+          {!reviewMode ? (
           <div className="transcript-head">
             <div>
               <h2 id="job-result-title" className="files-title">
@@ -1582,6 +1587,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
               ) : null}
             </div>
           </div>
+          ) : null}
           {view === 'summary' && job.summary !== null ? (
             <SummaryBody summary={job.summary} />
           ) : reviewMode && view === 'diarization' ? (
