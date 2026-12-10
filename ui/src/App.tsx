@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FluentProvider } from '@fluentui/react-components';
-import { AuthError, getHealth, getSettings } from './api';
+import { AuthError, getHealth, getModels, getSettings } from './api';
 import type { HealthResponse } from './api';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { AuthErrorPanel } from './components/AuthErrorPanel';
+import { FirstRunWizard, wizardFlagDone } from './components/FirstRunWizard';
 import { Sidebar } from './components/Sidebar';
 import type { PageKey } from './components/Sidebar';
 import { useAppTheme } from './hooks/useAppTheme';
@@ -37,6 +38,8 @@ export function App() {
   const [selectedJobId, setSelectedJobId] = useState<string | null>(initialJobFromUrl);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [authLost, setAuthLost] = useState(false);
+  // null — ещё не выяснено; true — нужен мастер первого запуска
+  const [wizard, setWizard] = useState<boolean | null>(null);
   const mainRef = useRef<HTMLElement>(null);
 
   const clearJobParam = useCallback((): void => {
@@ -117,12 +120,43 @@ export function App() {
   useEffect(() => {
     const label = authLost
       ? 'Нет доступа'
-      : selectedJobId !== null
-        ? 'Задача'
-        : PAGE_TITLES[page];
+      : wizard
+        ? 'Первый запуск'
+        : selectedJobId !== null
+          ? 'Задача'
+          : PAGE_TITLES[page];
     document.title = `${label} — AI Recogniser`;
     mainRef.current?.scrollTo({ top: 0 });
-  }, [page, selectedJobId, authLost]);
+  }, [page, selectedJobId, authLost, wizard]);
+
+  // Мастер первого запуска: ни одна модель распознавания/диаризации ещё не
+  // скачана и пользователь не завершал мастер раньше.
+  useEffect(() => {
+    if (!core.online || authLost || wizard !== null) {
+      return;
+    }
+    let cancelled = false;
+    getModels()
+      .then((response) => {
+        if (cancelled) {
+          return;
+        }
+        const hasCoreModel = response.items.some(
+          (item) =>
+            (item.kind === 'asr' || item.kind === 'diarization') &&
+            (item.installed || item.local || item.location === 'huggingface-cache'),
+        );
+        if (!hasCoreModel && !wizardFlagDone()) {
+          setWizard(true);
+        }
+      })
+      .catch(() => {
+        // Каталог недоступен — показываем обычные страницы
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [core.online, authLost, wizard]);
 
   // Тема и язык хранятся в настройках ядра; до открытия страницы настроек
   // их никто не читал — окно стартовало с дефолтным оформлением. Подтягиваем
@@ -209,8 +243,19 @@ export function App() {
 
         <main id="main-content" ref={mainRef} className="main-area" tabIndex={-1}>
           <div className="main-inner">
-            <AppErrorBoundary key={authLost ? 'auth' : `${page}:${selectedJobId ?? ''}`}>
-              {authLost ? <AuthErrorPanel onRetry={handleRetry} /> : renderPage()}
+            <AppErrorBoundary key={authLost ? 'auth' : wizard ? 'wizard' : `${page}:${selectedJobId ?? ''}`}>
+              {authLost ? (
+                <AuthErrorPanel onRetry={handleRetry} />
+              ) : wizard ? (
+                <FirstRunWizard
+                  onAuthError={handleAuthError}
+                  onClose={() => {
+                    setWizard(false);
+                  }}
+                />
+              ) : (
+                renderPage()
+              )}
             </AppErrorBoundary>
           </div>
         </main>
