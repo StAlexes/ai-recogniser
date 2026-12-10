@@ -158,6 +158,114 @@ def test_ensure_ffmpeg_reuses_complete_partial(
     assert found.name == "ffmpeg.exe"
 
 
+def test_ensure_ffmpeg_rolling_verifies_published_checksums(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rolling "latest" asset: no pinned sha — verify via checksums.sha256."""
+    _no_path_ffmpeg(monkeypatch)
+    paths = paths_for(tmp_path)
+    monkeypatch.setattr(ffmpeg_runtime, "MIN_ZIP_BYTES", 16)
+    payload = ffmpeg_zip()
+    entry = {"id": ffmpeg_runtime.FFMPEG_ID, "url": ffmpeg_runtime.DEFAULT_URL}
+    monkeypatch.setattr(ffmpeg_runtime, "_runtime_entry", lambda: entry)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url == httpx.URL(ffmpeg_runtime.CHECKSUMS_URL):
+            listing = (
+                f"{hashlib.sha256(payload).hexdigest()}  "
+                f"{ffmpeg_runtime.DEFAULT_URL.rsplit('/', 1)[-1]}\n"
+            )
+            return httpx.Response(200, text=listing)
+        return httpx.Response(
+            200, content=payload, headers={"content-length": str(len(payload))}
+        )
+
+    client = httpx.Client(
+        transport=httpx.MockTransport(handler), follow_redirects=True
+    )
+    found = ffmpeg_runtime.ensure_ffmpeg(paths, client=client)
+
+    assert found.name == "ffmpeg.exe"
+
+
+def test_ensure_ffmpeg_rolling_rejects_checksum_mismatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _no_path_ffmpeg(monkeypatch)
+    paths = paths_for(tmp_path)
+    payload = ffmpeg_zip()
+    entry = {"id": ffmpeg_runtime.FFMPEG_ID, "url": ffmpeg_runtime.DEFAULT_URL}
+    monkeypatch.setattr(ffmpeg_runtime, "_runtime_entry", lambda: entry)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url == httpx.URL(ffmpeg_runtime.CHECKSUMS_URL):
+            listing = (
+                f"{'ab' * 32}  {ffmpeg_runtime.DEFAULT_URL.rsplit('/', 1)[-1]}\n"
+            )
+            return httpx.Response(200, text=listing)
+        return httpx.Response(
+            200, content=payload, headers={"content-length": str(len(payload))}
+        )
+
+    client = httpx.Client(
+        transport=httpx.MockTransport(handler), follow_redirects=True
+    )
+    with pytest.raises(ffmpeg_runtime.FfmpegInstallError):
+        ffmpeg_runtime.ensure_ffmpeg(paths, client=client)
+
+    # The bad archive is removed, so the next attempt re-downloads it.
+    partial = paths.temp / f"{ffmpeg_runtime.FFMPEG_FILENAME}.partial"
+    assert not partial.exists()
+
+
+def test_ensure_ffmpeg_accepts_complete_partial_via_416(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A finished partial from a crashed run: 416 on Range means 'already there'."""
+    _no_path_ffmpeg(monkeypatch)
+    paths = paths_for(tmp_path)
+    monkeypatch.setattr(ffmpeg_runtime, "MIN_ZIP_BYTES", 16)
+    payload = ffmpeg_zip()
+    entry = {
+        "id": ffmpeg_runtime.FFMPEG_ID,
+        "url": "https://example.test/ffmpeg.zip",
+        "filename": "ffmpeg.zip",
+        "sha256": hashlib.sha256(payload).hexdigest().upper(),
+    }
+    monkeypatch.setattr(ffmpeg_runtime, "_runtime_entry", lambda: entry)
+    (paths.temp / "ffmpeg.zip.partial").write_bytes(payload)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers.get("range") is not None
+        return httpx.Response(416)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    found = ffmpeg_runtime.ensure_ffmpeg(paths, client=client)
+
+    assert found.name == "ffmpeg.exe"
+
+
+def test_ensure_ffmpeg_rejects_suspiciously_small_download(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rolling download below the sanity floor (e.g. an HTML error page)."""
+    _no_path_ffmpeg(monkeypatch)
+    paths = paths_for(tmp_path)
+    entry = {"id": ffmpeg_runtime.FFMPEG_ID, "url": "https://example.test/ffmpeg.zip"}
+    monkeypatch.setattr(ffmpeg_runtime, "_runtime_entry", lambda: entry)
+
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, content=b"<html>error</html>")
+        )
+    )
+    with pytest.raises(ffmpeg_runtime.FfmpegInstallError):
+        ffmpeg_runtime.ensure_ffmpeg(paths, client=client)
+
+    partial = paths.temp / f"{ffmpeg_runtime.FFMPEG_FILENAME}.partial"
+    assert not partial.exists()
+
+
 def test_resolve_ffmpeg_skips_download_for_wav(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

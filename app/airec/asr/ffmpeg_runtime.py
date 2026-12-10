@@ -33,15 +33,23 @@ log = logging.getLogger(__name__)
 FFMPEG_ID = "ffmpeg-lgpl-x64"
 FFMPEG_FILENAME = "ffmpeg-lgpl-x64.zip"
 
-# BtbN FFmpeg-Builds, immutable autobuild tag.  Stable 8.1 branch, LGPL shared
-# (ffmpeg.exe + av*.dll); no --enable-gpl, no x264/x265.
+# BtbN FFmpeg-Builds, the rolling "latest" release of the stable 8.1 branch,
+# LGPL shared (ffmpeg.exe + av*.dll); no --enable-gpl, no x264/x265.  Pinned
+# autobuild tags are pruned upstream after a while, so the default URL follows
+# "latest" and the archive is verified against the checksums.sha256 file BtbN
+# publishes next to it (see _verify_published_checksum).
 DEFAULT_URL = (
-    "https://github.com/BtbN/FFmpeg-Builds/releases/download/"
-    "autobuild-2026-10-28-19-47/"
-    "ffmpeg-n8.1.3-25-g611cec792a-win64-lgpl-shared-8.1.zip"
+    "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
+    "ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip"
 )
-DEFAULT_SHA256 = "0448C3F3B9BDC724CC0189D5CE6E6BFA5B8937E7EC408E1E97FB08719BDB3B92"
-DEFAULT_SIZE_BYTES = 81_649_021
+CHECKSUMS_URL = (
+    "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/checksums.sha256"
+)
+DEFAULT_SHA256 = ""  # rolling asset: verified via checksums.sha256 instead
+DEFAULT_SIZE_BYTES = 0  # rolling asset: no pinned size, sanity-checked instead
+#: A floor well below any real LGPL-shared archive (~78 МБ), but above the
+#: typical size of an HTML error page served in place of the zip.
+MIN_ZIP_BYTES = 10_000_000
 
 # Download attempts: the first two honour the system proxy configuration (for
 # some users it is the only way out), the last one ignores it — a hanging or
@@ -143,6 +151,55 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest().upper()
 
 
+def _checksum_for(text: str, filename: str) -> str | None:
+    """Extract the checksum for *filename* from a sha256sum-style listing."""
+    wanted = filename.lower()
+    for line in text.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) != 2 or len(parts[0]) != 64:
+            continue
+        name = parts[1].strip().lstrip("*").replace("\\", "/").rsplit("/", 1)[-1]
+        if name.lower() == wanted:
+            return parts[0]
+    return None
+
+
+def _verify_published_checksum(
+    partial: Path, *, client: httpx.Client | None = None
+) -> None:
+    """Verify a rolling download against checksums.sha256 from the same release.
+
+    The rolling "latest" asset is rebuilt upstream periodically, so a pinned
+    hash cannot be kept in the code; BtbN publishes per-file checksums instead.
+    """
+    try:
+        if client is not None:
+            response = client.get(CHECKSUMS_URL)
+        else:
+            response = httpx.get(
+                CHECKSUMS_URL,
+                follow_redirects=True,
+                timeout=httpx.Timeout(120.0, connect=CONNECT_TIMEOUT_S),
+            )
+    except httpx.HTTPError as exc:
+        raise FfmpegInstallError(
+            f"Не удалось скачать контрольные суммы FFmpeg: {exc}", retryable=True
+        ) from exc
+    if response.status_code != 200:
+        raise FfmpegInstallError(
+            f"Не удалось скачать контрольные суммы FFmpeg: HTTP {response.status_code}",
+            retryable=True,
+        )
+    expected = _checksum_for(response.text, DEFAULT_URL.rsplit("/", 1)[-1])
+    if expected is None:
+        raise FfmpegInstallError("В контрольных суммах BtbN нет записи для архива FFmpeg.")
+    if _sha256(partial).upper() != expected.upper():
+        partial.unlink(missing_ok=True)
+        raise FfmpegInstallError(
+            "Контрольная сумма FFmpeg не совпадает. Скачайте FFmpeg заново."
+        )
+
+
 def install_ffmpeg_zip(zip_path: Path, paths: AppPaths) -> Path:
     """Extract the FFmpeg ``bin`` files (ffmpeg.exe + av*.dll) flat."""
     target = runtime_dir(paths)
@@ -178,6 +235,13 @@ def install_ffmpeg_zip(zip_path: Path, paths: AppPaths) -> Path:
                 )
         shutil.rmtree(target, ignore_errors=True)
         os.replace(staging, target)
+    except zipfile.BadZipFile as exc:
+        # A truncated partial can slip past the size floor; checksums catch it
+        # before install, but a custom manifest without sha must not crash raw.
+        shutil.rmtree(staging, ignore_errors=True)
+        raise FfmpegInstallError(
+            "Архив FFmpeg повреждён. Скачайте FFmpeg заново."
+        ) from exc
     except Exception:
         shutil.rmtree(staging, ignore_errors=True)
         raise
@@ -239,6 +303,9 @@ def _single_attempt(
     )
     try:
         with http.stream("GET", url, headers=headers) as response:
+            if response.status_code == 416 and existing:
+                # Range past EOF: the partial file is already complete.
+                return
             if response.status_code not in {200, 206}:
                 raise FfmpegInstallError(
                     f"Не удалось скачать FFmpeg: HTTP {response.status_code}"
@@ -267,6 +334,8 @@ def _download_via_client(
     notify = progress or (lambda _value, _phase: None)
     try:
         with client.stream("GET", url, headers=headers) as response:
+            if response.status_code == 416 and existing:
+                return  # the partial file is already complete
             if response.status_code not in {200, 206}:
                 raise FfmpegInstallError(
                     f"Не удалось скачать FFmpeg: HTTP {response.status_code}"
@@ -361,11 +430,11 @@ def ensure_ffmpeg(
     notify = progress or (lambda _value, _phase: None)
 
     skip_download = False
-    if partial.is_file() and expected_size:
+    if partial.is_file():
         partial_size = partial.stat().st_size
-        if partial_size > expected_size:
+        if expected_size and partial_size > expected_size:
             partial.unlink(missing_ok=True)
-        elif partial_size == expected_size:
+        elif expected_size and partial_size == expected_size:
             # A previous attempt downloaded the whole archive but crashed
             # before verification.  Do not send a Range request at EOF (416).
             skip_download = True
@@ -374,10 +443,16 @@ def ensure_ffmpeg(
     if cancel is not None:
         cancel()
     notify(0.86, "Проверка размера FFmpeg")
-    if expected_size and partial.stat().st_size != expected_size:
+    if expected_size:
+        if partial.stat().st_size != expected_size:
+            partial.unlink(missing_ok=True)
+            raise FfmpegInstallError(
+                "Размер скачанного FFmpeg не совпадает с ожидаемым. Повторите скачивание."
+            )
+    elif partial.stat().st_size < MIN_ZIP_BYTES:
         partial.unlink(missing_ok=True)
         raise FfmpegInstallError(
-            "Размер скачанного FFmpeg не совпадает с ожидаемым. Повторите скачивание."
+            "Скачанный FFmpeg подозрительно мал. Повторите скачивание."
         )
     if expected_sha:
         notify(0.9, "Проверка контрольной суммы FFmpeg")
@@ -387,6 +462,9 @@ def ensure_ffmpeg(
             raise FfmpegInstallError(
                 "Контрольная сумма FFmpeg не совпадает. Скачайте FFmpeg заново."
             )
+    elif "/download/latest/" in url:
+        notify(0.9, "Проверка контрольной суммы FFmpeg")
+        _verify_published_checksum(partial, client=client)
     notify(0.94, "Установка FFmpeg")
     found = install_ffmpeg_zip(partial, paths)
     partial.unlink(missing_ok=True)
