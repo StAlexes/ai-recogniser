@@ -95,3 +95,26 @@ def test_settings_with_utf8_bom_are_read(tmp_path: Path) -> None:
     assert loaded.theme == "dark"
     assert loaded.close_to_tray is False
     assert not list(tmp_path.glob("config.broken-*.json"))
+
+
+def test_external_extra_body_validation() -> None:
+    """Доп. параметры запроса внешнего API: JSON-объект или ошибка валидации."""
+    from pydantic import ValidationError
+
+    from airec.core.config import Settings
+
+    ok = Settings(
+        llm_provider="external",
+        external_llm_extra_body='{"reasoning_effort": "low"}',
+    )
+    assert ok.external_llm_extra_body == '{"reasoning_effort": "low"}'
+    assert ok.external_llm_timeout_s == 600
+
+    with pytest.raises(ValidationError, match="не JSON"):
+        Settings(external_llm_extra_body="reasoning_effort low")
+
+    with pytest.raises(ValidationError, match="JSON-объектом"):
+        Settings(external_llm_extra_body='["low"]')
+
+    empty = Settings(external_llm_extra_body="   ")
+    assert empty.external_llm_extra_body == "   "

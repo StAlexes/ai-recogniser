@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import httpx
 import pytest
@@ -221,6 +222,7 @@ class TestSummarizerCustomPrompt:
             state=SimpleNamespace(
                 settings=Settings(
                     llm_provider="external",
+                    llm_model="test-model",
                     summary_prompt="Кастомный промпт из настроек.",
                 ),
                 llm_glossary=None,
@@ -903,3 +905,164 @@ class TestLoopbackProxyImmunity:
 
         with pytest.raises(LLMError, match="Связь с llama-server потеряна"):
             provider._chat([{"role": "user", "content": "привет"}])
+
+
+class TestExternalProviderExtras:
+    """Варианты модели внешнего сервера (extra_body) и проверка доступа."""
+
+    def test_extra_body_goes_to_payload_top_level(self, monkeypatch) -> None:
+        provider = ExternalProvider(
+            base_url="http://127.0.0.1:8000",
+            model="qwen4-35b",
+            extra_body={"reasoning_effort": "low"},
+        )
+        captured: list[dict[str, object]] = []
+
+        import json as _json
+
+        def fake_post(url, *, json=None, headers=None, **_kwargs):
+            captured.append(dict(json))
+
+            class _Resp:
+                status_code = 200
+
+                def json(self) -> dict[str, object]:
+                    return {
+                        "choices": [
+                            {"message": {"content": _json.dumps(
+                                {
+                                    "tl_dr": "ок",
+                                    "topics": [],
+                                    "decisions": [],
+                                    "action_items": [],
+                                    "questions_open": [],
+                                    "risks": [],
+                                    "quotes": [],
+                                },
+                                ensure_ascii=False,
+                            )}}
+                        ]
+                    }
+
+            return _Resp()
+
+        monkeypatch.setattr(provider._client, "post", fake_post)
+        provider.summarize("Текст")
+        assert captured[0]["reasoning_effort"] == "low"
+        assert captured[0]["model"] == "qwen4-35b"
+
+    def test_base_url_tolerates_v1_suffix(self) -> None:
+        provider = ExternalProvider(
+            base_url="http://100.64.0.1:8000/v1/", model="m"
+        )
+        assert provider.base_url == "http://100.64.0.1:8000"
+
+    def test_health_lists_models(self, monkeypatch) -> None:
+        provider = ExternalProvider(
+            base_url="http://127.0.0.1:8000", model="bonsai-2.5:27b-mtp"
+        )
+
+        def fake_get(url, *, timeout=None, **_kwargs):
+            class _Resp:
+                status_code = 200
+
+                def json(self) -> dict[str, object]:
+                    return {
+                        "data": [
+                            {"id": "bonsai-2.5:27b-mtp"},
+                            {"id": "qwen4-35b-uncensored"},
+                        ]
+                    }
+
+            return _Resp()
+
+        monkeypatch.setattr(provider._client, "get", fake_get)
+        health = provider.health()
+        assert health["available"] is True
+        assert health["models"] == ["bonsai-2.5:27b-mtp", "qwen4-35b-uncensored"]
+        provider.close()
+
+    def test_health_reports_http_error(self, monkeypatch) -> None:
+        provider = ExternalProvider(
+            base_url="http://127.0.0.1:8000", model="m"
+        )
+
+        def fake_get(url, *, timeout=None, **_kwargs):
+            class _Resp:
+                status_code = 401
+                text = "Unauthorized"
+
+            return _Resp()
+
+        monkeypatch.setattr(provider._client, "get", fake_get)
+        health = provider.health()
+        assert health["available"] is False
+        assert "401" in health["error"]
+
+
+class TestCheckExternalModelsEndpoint:
+    """Эндпоинт «Проверить доступ» (GET /api/v1/llm/external-models)."""
+
+    @staticmethod
+    def _stub_models_server() -> tuple[Any, int]:
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                body = json.dumps(
+                    {"data": [{"id": "bonsai-2.5:27b-mtp"}, {"id": "qwen4-35b"}]}
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        return server, server.server_address[1]
+
+    def test_lists_models_from_server(self) -> None:
+        server, port = self._stub_models_server()
+        try:
+            settings = Settings(
+                llm_provider="external",
+                external_llm_base_url=f"http://127.0.0.1:{port}",
+                llm_model="bonsai-2.5:27b-mtp",
+            )
+            request = SimpleNamespace(
+                app=SimpleNamespace(state=SimpleNamespace(settings=settings))
+            )
+            result = llm_api.check_external_models(request)
+            assert result["ok"] is True
+            assert result["models"] == ["bonsai-2.5:27b-mtp", "qwen4-35b"]
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_reports_unreachable_server(self) -> None:
+        settings = Settings(
+            llm_provider="external",
+            external_llm_base_url="http://127.0.0.1:1",  # ничего не слушает
+            llm_model="m",
+        )
+        request = SimpleNamespace(
+            app=SimpleNamespace(state=SimpleNamespace(settings=settings))
+        )
+        result = llm_api.check_external_models(request)
+        assert result["ok"] is False
+        assert result["error"]
+
+    def test_local_provider_is_reported(self) -> None:
+        settings = Settings(llm_provider="llamacpp-local")
+        request = SimpleNamespace(
+            app=SimpleNamespace(state=SimpleNamespace(settings=settings))
+        )
+        result = llm_api.check_external_models(request)
+        assert result["ok"] is False
+        assert "локальный" in result["error"]

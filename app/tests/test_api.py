@@ -172,3 +172,21 @@ def test_spa_fallback_does_not_capture_api(tmp_path: Path) -> None:
     with make_client(tmp_path, ui_dir=ui) as client:
         assert client.get("/queue").text == "<html>ui-shell</html>"
         assert client.get("/api/nope", headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 404
+
+
+def test_external_models_check_endpoint(tmp_path: Path) -> None:
+    """Кнопка «Проверить доступ»: маршрут жив, недоступный сервер → ok=false."""
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+    with make_client(tmp_path) as client:
+        current = client.get("/api/v1/settings", headers=headers).json()
+        current["llm_provider"] = "external"
+        current["external_llm_base_url"] = "http://127.0.0.1:1"
+        current["llm_model"] = "bonsai-2.5:27b-mtp"
+        updated = client.put("/api/v1/settings", json=current, headers=headers)
+        assert updated.status_code == 200
+
+        response = client.get("/api/v1/llm/external-models", headers=headers)
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["ok"] is False
+        assert payload["error"]

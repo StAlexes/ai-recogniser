@@ -656,23 +656,59 @@ class ExternalProvider(LLMProvider):
         model: str,
         api_key: str | None = None,
         timeout_s: int = 300,
+        extra_body: dict[str, Any] | None = None,
     ) -> None:
-        self.base_url = base_url.rstrip("/")
+        base_url = base_url.rstrip("/")
+        # Терпимость к адресу с /v1 на конце: клиент сам добавляет /v1/...
+        if base_url.endswith("/v1"):
+            base_url = base_url[: -len("/v1")]
+        self.base_url = base_url
         self.model = model
         self.api_key = api_key
+        # Варианты модели внешнего сервера (chat_template_kwargs /
+        # reasoning_effort у vLLM) уходят в payload верхним уровнем.
+        self.extra_body = dict(extra_body) if extra_body else {}
         self._client = httpx.Client(base_url=self.base_url, timeout=timeout_s)
+
+    def close(self) -> None:
+        """Release the HTTP connection pool (probe providers are short-lived)."""
+        self._client.close()
 
     def health(self) -> dict[str, Any]:
         try:
-            resp = self._client.get("/v1/models", timeout=5.0)
+            resp = self._client.get("/v1/models", timeout=10.0)
+            if resp.status_code != 200:
+                return {
+                    "provider": "external",
+                    "available": False,
+                    "model": self.model,
+                    "base_url": self.base_url,
+                    "error": f"HTTP {resp.status_code}: {resp.text[:300]}",
+                }
+            models: list[str] = []
+            try:
+                data = resp.json()
+                for item in data.get("data", []):
+                    model_id = str(item.get("id", "")).strip()
+                    if model_id:
+                        models.append(model_id)
+            except ValueError:  # not JSON — сервер без /v1/models
+                log.warning("external provider returned non-JSON model list")
             return {
                 "provider": "external",
-                "available": resp.status_code == 200,
+                "available": True,
                 "model": self.model,
                 "base_url": self.base_url,
+                "models": models,
             }
         except Exception as exc:  # provider boundary
-            return {"provider": "external", "available": False, "error": str(exc)}
+            return {
+                "provider": "external",
+                "available": False,
+                "model": self.model,
+                "base_url": self.base_url,
+                "error": str(exc),
+            }
 
     def _headers(self) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
@@ -693,6 +729,10 @@ class ExternalProvider(LLMProvider):
             "temperature": temperature,
             "stream": False,
         }
+        if self.extra_body:
+            # Варианты модели внешнего сервера: reasoning_effort,
+            # chat_template_kwargs и т.п. — верхним уровнем payload.
+            payload.update(self.extra_body)
         if response_format is not None:
             # Не все OpenAI-совместимые серверы поддерживают json_schema;
             # невалидный JSON у внешних провайдеров ловит retry ниже.
@@ -798,6 +838,8 @@ def create_provider(
     device: str = "cpu",
     gpu_device: str = "",
     gpu_layers: int = 99,
+    timeout_s: int = 300,
+    extra_body: dict[str, Any] | None = None,
 ) -> LLMProvider:
     """Factory for LLM providers."""
     if kind == "llamacpp-local":
@@ -812,5 +854,11 @@ def create_provider(
             gpu_layers=gpu_layers,
         )
     if kind in {"ollama", "openai-compatible", "external"}:
-        return ExternalProvider(base_url=base_url, model=model, api_key=api_key)
+        return ExternalProvider(
+            base_url=base_url,
+            model=model,
+            api_key=api_key,
+            timeout_s=timeout_s,
+            extra_body=extra_body,
+        )
     raise LLMError(f"Неизвестный провайдер LLM: {kind}")

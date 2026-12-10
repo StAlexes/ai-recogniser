@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import subprocess
@@ -64,6 +65,26 @@ def _provider_binary(app: Any, settings: Settings) -> Path | None:
     return Path(app.state.paths.bin)
 
 
+def _external_extra_body(settings: Settings) -> dict[str, Any]:
+    """Доп. параметры запроса (варианты модели) из настроек — JSON-объект."""
+    text = settings.external_llm_extra_body.strip()
+    if not text:
+        return {}
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise LLMError(
+            f"Доп. параметры запроса — не JSON: {exc}. Пример: "
+            '{"reasoning_effort": "low"}'
+        ) from exc
+    if not isinstance(parsed, dict):
+        raise LLMError(
+            "Доп. параметры запроса должны быть JSON-объектом, например "
+            '{"reasoning_effort": "low"}'
+        )
+    return parsed
+
+
 def _provider(target: Any, settings: Settings) -> Any:
     app = _app_of(target)
     kind = settings.llm_provider
@@ -75,11 +96,16 @@ def _provider(target: Any, settings: Settings) -> Any:
         else settings.llm_model
     )
     device = settings.llm_device if kind == "llamacpp-local" else "cpu"
+    extra_body = (
+        _external_extra_body(settings) if kind in {"external", "openai-compatible"} else {}
+    )
     signature = (
         kind,
         local_model,
         settings.external_llm_base_url,
         settings.external_llm_api_key,
+        settings.external_llm_extra_body,
+        settings.external_llm_timeout_s,
         settings.llm_server_path,
         settings.llm_ctx_size,
         settings.llm_threads,
@@ -109,6 +135,8 @@ def _provider(target: Any, settings: Settings) -> Any:
         device=device,
         gpu_device=settings.llm_gpu_device,
         gpu_layers=settings.llm_gpu_layers,
+        timeout_s=settings.external_llm_timeout_s,
+        extra_body=extra_body,
     )
     setattr(app.state, PROVIDER_STATE_KEY, (signature, provider))
     return provider
@@ -151,6 +179,14 @@ def _summarize_text(
             "GGUF-модель для саммари не найдена. Скачайте модель в менеджере "
             "моделей и выберите её в настройках."
         )
+    if kind in {"external", "openai-compatible", "ollama"}:
+        model = (settings.llm_model or "").strip()
+        if model in {"", "auto"}:
+            raise LLMError(
+                "Для внешнего провайдера укажите модель в настройках — id с "
+                "сервера (например bonsai-2.5:27b-mtp). Кнопка «Проверить» "
+                "покажет доступные модели."
+            )
     _warn_provider_model_mismatch(settings)
     provider = _provider(app, settings)
     summarizer = Summarizer(provider, instructions=settings.summary_prompt)
@@ -230,6 +266,53 @@ def list_providers(request: Request) -> dict[str, Any]:
             except Exception:  # pragma: no cover - best effort cleanup
                 log.debug("cannot close probe provider", exc_info=True)
     return {"active": kind, "health": health}
+
+
+@router.get("/external-models")
+def check_external_models(request: Request) -> dict[str, Any]:
+    """Проверка доступа к внешнему LLM-серверу и список его моделей.
+
+    Кнопка «Проверить доступ» в настройках: опрашивает ``/v1/models``
+    сервера (например vLLM на домашней машине через TailScale) и возвращает
+    либо список id моделей, либо понятную ошибку.
+    """
+    settings = request.app.state.settings
+    kind = settings.llm_provider
+    if settings.external_llm_enabled and kind == "llamacpp-local":
+        kind = "external"
+    if kind not in {"external", "openai-compatible", "ollama"}:
+        return {
+            "ok": False,
+            "error": "Выбран локальный провайдер — проверять доступ нечего.",
+        }
+    provider = create_provider(
+        kind=kind,
+        model=settings.llm_model or "auto",
+        base_url=settings.external_llm_base_url,
+        api_key=settings.external_llm_api_key or None,
+        timeout_s=settings.external_llm_timeout_s,
+    )
+    try:
+        health = provider.health()
+    finally:
+        close = getattr(provider, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:  # pragma: no cover - best effort cleanup
+                log.debug("cannot close probe provider", exc_info=True)
+    base_url = health.get("base_url")
+    if health.get("available"):
+        return {
+            "ok": True,
+            "base_url": base_url,
+            "models": health.get("models", []),
+        }
+    return {
+        "ok": False,
+        "base_url": base_url,
+        "error": health.get("error") or "Сервер недоступен.",
+    }
 
 
 @router.get("/devices")

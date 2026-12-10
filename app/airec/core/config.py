@@ -43,6 +43,14 @@ class Settings(BaseModel):
     external_llm_enabled: bool = False
     external_llm_base_url: str = "http://127.0.0.1:11434"
     external_llm_api_key: str = ""
+    # Доп. параметры тела запроса (варианты модели внешнего сервера):
+    # JSON-объект, ключи которого попадают в payload /v1/chat/completions
+    # верхним уровнем.  Примеры: {"reasoning_effort": "low"} или
+    # {"chat_template_kwargs": {"enable_thinking": false}} (vLLM).
+    external_llm_extra_body: str = ""
+    # Таймаут одного запроса к внешнему API: саммари длинной записи через
+    # TailScale может генерироваться несколько минут.
+    external_llm_timeout_s: int = Field(default=600, ge=30, le=3600)
     llm_provider: str = "llamacpp-local"
     # Optional path to llama-server.exe (or the folder containing it).  Empty
     # means: use the downloaded runtime, bin next to the app, or PATH.
@@ -111,6 +119,26 @@ class Settings(BaseModel):
         """Old configs only had ``diarize_model_path``; keep them working."""
         if self.diarize_model_path and "diarize_model" not in self.model_fields_set:
             self.diarize_model = "custom"
+        return self
+
+    @model_validator(mode="after")
+    def _validate_external_extra_body(self) -> Settings:
+        """Доп. тело запроса к внешнему API должен быть JSON-объектом."""
+        text = self.external_llm_extra_body.strip()
+        if not text:
+            return self
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"Доп. параметры запроса — не JSON: {exc}. Пример: "
+                '{"reasoning_effort": "low"}'
+            ) from exc
+        if not isinstance(parsed, dict):
+            raise ValueError(
+                "Доп. параметры запроса должны быть JSON-объектом, например "
+                '{"reasoning_effort": "low"}'
+            )
         return self
 
 

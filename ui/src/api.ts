@@ -28,6 +28,8 @@ export interface Settings {
   external_llm_enabled: boolean;
   external_llm_base_url: string;
   external_llm_api_key: string;
+  external_llm_extra_body: string;
+  external_llm_timeout_s: number;
   llm_provider: string;
   llm_server_path: string;
   llm_ctx_size: number;
@@ -430,6 +432,20 @@ export interface LlmDevice {
 export function getLlmDevices(): Promise<{ devices: LlmDevice[] }> {
   return request<{ devices: LlmDevice[] }>('/api/v1/llm/devices', {
     timeoutMs: 20_000,
+  });
+}
+
+export interface ExternalLlmCheck {
+  ok: boolean;
+  base_url?: string;
+  /** id моделей с сервера (/v1/models) — при успешной проверке. */
+  models?: string[];
+  error?: string;
+}
+
+export function checkExternalLlm(): Promise<ExternalLlmCheck> {
+  return request<ExternalLlmCheck>('/api/v1/llm/external-models', {
+    timeoutMs: 30_000,
   });
 }
 

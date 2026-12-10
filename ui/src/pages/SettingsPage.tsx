@@ -22,6 +22,7 @@ import {
 import {
   ApiError,
   AuthError,
+  checkExternalLlm,
   getDiarizationProfiles,
   getHealth,
   getLlmDevices,
@@ -92,6 +93,10 @@ export function SettingsPage({
   const [promptDraft, setPromptDraft] = useState('');
   // Vulkan-адаптеры для GPU-саммари (запрашиваются при llm_device=vulkan).
   const [llmDevices, setLlmDevices] = useState<LlmDevice[]>([]);
+  // Проверка доступа к внешнему LLM-серверу (кнопка «Проверить»).
+  const [externalCheck, setExternalCheck] = useState<
+    { status: 'idle' | 'checking' | 'ok' | 'error'; models?: string[]; error?: string }
+  >({ status: 'idle' });
   const savedPayload = useRef<string | null>(null);
 
   useEffect(() => {
@@ -191,6 +196,31 @@ export function SettingsPage({
     }
     update({ theme: value });
     onThemeModeChange(value);
+  };
+
+  // Проверка доступа к внешнему LLM-серверу: /v1/models через TailScale.
+  const handleExternalCheck = (): void => {
+    setExternalCheck({ status: 'checking' });
+    void checkExternalLlm()
+      .then((result) => {
+        if (result.ok) {
+          setExternalCheck({ status: 'ok', models: result.models ?? [] });
+        } else {
+          setExternalCheck({
+            status: 'error',
+            error: result.error ?? 'Сервер недоступен.',
+          });
+        }
+      })
+      .catch((reason: unknown) => {
+        setExternalCheck({
+          status: 'error',
+          error:
+            reason instanceof ApiError
+              ? reason.message
+              : 'Не удалось связаться с сервером.',
+        });
+      });
   };
 
   // Settings are applied immediately: debounce changes and persist them
@@ -969,22 +999,148 @@ export function SettingsPage({
                   ) : null}
                 </div>
                 <div className="settings-control settings-control-model">
-                  <Dropdown
-                    aria-label="Модель LLM"
-                    value={llmLabel}
-                    selectedOptions={[currentLlm]}
-                    onOptionSelect={(_event, data) => {
-                      if (data.optionValue !== undefined) {
-                        update({ llm_model: data.optionValue });
+                  {isExternalLlm ? (
+                    <Input
+                      className="settings-input-wide"
+                      aria-label="Модель внешнего LLM"
+                      value={settings.llm_model}
+                      placeholder="например bonsai-2.5:27b-mtp"
+                      onChange={(_event, data) => {
+                        update({ llm_model: data.value });
+                      }}
+                    />
+                  ) : (
+                    <Dropdown
+                      aria-label="Модель LLM"
+                      value={llmLabel}
+                      selectedOptions={[currentLlm]}
+                      onOptionSelect={(_event, data) => {
+                        if (data.optionValue !== undefined) {
+                          update({ llm_model: data.optionValue });
+                        }
+                      }}
+                    >
+                      {llmOptions.map((option) => (
+                        <Option key={option.value} value={option.value}>
+                          {option.label}
+                        </Option>
+                      ))}
+                    </Dropdown>
+                  )}
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-text">
+                  <span className="settings-label">Проверить доступ</span>
+                  <span className="settings-hint">
+                    Опрашивает /v1/models внешнего сервера (например vLLM на
+                    домашней машине через TailScale) и показывает его модели —
+                    найденные можно выбрать как модель LLM.
+                  </span>
+                  {externalCheck.status === 'ok' ? (
+                    <MessageBar intent="success" className="settings-warning">
+                      <MessageBarBody>
+                        Доступно, моделей: {externalCheck.models?.length ?? 0}
+                        {(externalCheck.models?.length ?? 0) === 0
+                          ? ' — сервер ответил, но списка моделей не вернул.'
+                          : '.'}
+                      </MessageBarBody>
+                    </MessageBar>
+                  ) : null}
+                  {externalCheck.status === 'error' ? (
+                    <MessageBar intent="error" className="settings-warning">
+                      <MessageBarBody>{externalCheck.error}</MessageBarBody>
+                    </MessageBar>
+                  ) : null}
+                </div>
+                <div className="settings-control settings-control-model">
+                  <Button
+                    icon={<ArrowClockwiseRegular />}
+                    disabled={!isExternalLlm || externalCheck.status === 'checking'}
+                    onClick={handleExternalCheck}
+                  >
+                    {externalCheck.status === 'checking' ? 'Проверяю…' : 'Проверить'}
+                  </Button>
+                  {isExternalLlm && (externalCheck.models?.length ?? 0) > 0 ? (
+                    <Dropdown
+                      aria-label="Модели внешнего сервера"
+                      value={
+                        externalCheck.models?.includes(settings.llm_model)
+                          ? settings.llm_model
+                          : 'Выбрать из найденных'
+                      }
+                      selectedOptions={
+                        externalCheck.models?.includes(settings.llm_model)
+                          ? [settings.llm_model]
+                          : []
+                      }
+                      onOptionSelect={(_event, data) => {
+                        if (data.optionValue !== undefined) {
+                          update({ llm_model: data.optionValue });
+                        }
+                      }}
+                    >
+                      {externalCheck.models?.map((modelId) => (
+                        <Option key={modelId} value={modelId}>
+                          {modelId}
+                        </Option>
+                      ))}
+                    </Dropdown>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-text">
+                  <span className="settings-label">Доп. параметры запроса (JSON)</span>
+                  <span className="settings-hint">
+                    Вариант модели — ключи попадают в тело запроса верхним уровнем:
+                    {' {'}&quot;reasoning_effort&quot;: &quot;low&quot;{'}'} или{' {'}
+                    &quot;chat_template_kwargs&quot;: {' {'}&quot;enable_thinking&quot;: false{'}'}{'}'}.
+                    Пусто — без доп. параметров.
+                  </span>
+                </div>
+                <div className="settings-control settings-control-rag">
+                  <Input
+                    className="settings-input-wide"
+                    aria-label="Доп. параметры запроса к внешнему LLM, JSON"
+                    value={settings.external_llm_extra_body}
+                    disabled={!isExternalLlm}
+                    placeholder='{"reasoning_effort": "low"}'
+                    onChange={(_event, data) => {
+                      update({ external_llm_extra_body: data.value });
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-text">
+                  <span className="settings-label">Таймаут запроса</span>
+                  <span className="settings-hint">
+                    Секунды на один запрос к внешнему API (30–3600). Саммари
+                    длинной записи через TailScale может генерироваться несколько
+                    минут.
+                  </span>
+                </div>
+                <div className="settings-control settings-control-rag-k">
+                  <Input
+                    type="number"
+                    min={30}
+                    max={3600}
+                    aria-label="Таймаут запроса к внешнему LLM, секунды"
+                    value={String(settings.external_llm_timeout_s)}
+                    disabled={!isExternalLlm}
+                    onChange={(_event, data) => {
+                      const parsed = Number.parseInt(data.value, 10);
+                      if (Number.isFinite(parsed)) {
+                        update({
+                          external_llm_timeout_s: Math.min(3600, Math.max(30, parsed)),
+                        });
                       }
                     }}
-                  >
-                    {llmOptions.map((option) => (
-                      <Option key={option.value} value={option.value}>
-                        {option.label}
-                      </Option>
-                    ))}
-                  </Dropdown>
+                  />
                 </div>
               </div>
 
@@ -1034,7 +1190,9 @@ export function SettingsPage({
                 <div className="settings-row-text">
                   <span className="settings-label">Адрес внешнего API</span>
                   <span className="settings-hint">
-                    Для ollama / OpenAI-совместимого API. Например http://127.0.0.1:11434.
+                    OpenAI-совместимый сервер без /v1: http://127.0.0.1:11434
+                    (Ollama) или http://100.x.y.z:8000 — vLLM на домашней машине
+                    через TailScale (IP вида 100.x.y.z).
                   </span>
                 </div>
                 <div className="settings-control settings-control-rag">
