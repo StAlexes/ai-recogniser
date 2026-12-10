@@ -53,8 +53,3 @@ def find_model(manifest: dict[str, Any], model_id: str) -> dict[str, Any] | None
         if model.get("id") == model_id:
             return model
     return None
-
-
-def models_of_kind(manifest: dict[str, Any], kind: str) -> list[dict[str, Any]]:
-    """Return all manifest entries of *kind* (e.g. ``diarization``)."""
-    return [model for model in manifest.get("models", []) if model.get("kind") == kind]

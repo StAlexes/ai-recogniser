@@ -8,14 +8,14 @@ import os
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 log = logging.getLogger(__name__)
 
 Theme = Literal["system", "light", "dark"]
-Language = Literal["ru", "en"]
+LlmProvider = Literal["llamacpp-local", "ollama", "external"]
 
 
 class Settings(BaseModel):
@@ -26,21 +26,15 @@ class Settings(BaseModel):
     schema_version: int = 1
 
     theme: Theme = "system"
-    language: Language = "ru"
-    autostart: bool = False
     notifications: bool = True
     close_to_tray: bool = True
-    pause_on_battery: bool = False
     context_menu_enabled: bool = True
 
-    results_dir: str = ""
     keep_extracted_audio: bool = False
 
     asr_model: str = "gigaam-v3-e2e-ctc"
     llm_model: str = "auto"
     cpu_threads: int = Field(default=0, ge=0, le=256)
-    max_parallel_jobs: int = Field(default=1, ge=1, le=8)
-    external_llm_enabled: bool = False
     external_llm_base_url: str = "http://127.0.0.1:11434"
     external_llm_api_key: str = ""
     # Доп. параметры тела запроса (варианты модели внешнего сервера):
@@ -51,7 +45,7 @@ class Settings(BaseModel):
     # Таймаут одного запроса к внешнему API: саммари длинной записи через
     # TailScale может генерироваться несколько минут.
     external_llm_timeout_s: int = Field(default=600, ge=30, le=3600)
-    llm_provider: str = "llamacpp-local"
+    llm_provider: LlmProvider = "llamacpp-local"
     # Optional path to llama-server.exe (or the folder containing it).  Empty
     # means: use the downloaded runtime, bin next to the app, or PATH.
     llm_server_path: str = ""
@@ -80,8 +74,6 @@ class Settings(BaseModel):
     # segment cap is deliberately far below GigaAM's positional limit (~200 s).
     vad_enabled: bool = True
     vad_max_segment_s: int = Field(default=30, ge=5, le=120)
-    vad_min_silence_ms: int = Field(default=300, ge=50, le=5000)
-    vad_speech_pad_ms: int = Field(default=100, ge=0, le=1000)
 
     # Speaker diarization: label VAD segments with speaker names (optional,
     # disabled by default).  ``diarize_model`` is a manifest id; the default
@@ -89,7 +81,6 @@ class Settings(BaseModel):
     # WeSpeaker entries use embeddings + cosine clustering.  ``diarize_model_path``
     # is an optional local ONNX folder that overrides it (advanced/offline use).
     diarize_enabled: bool = False
-    diarize_threshold: float = Field(default=0.70, ge=0.1, le=0.99)
     diarize_model: str = "pyannote-segmentation-3.0"
     diarize_model_path: str = ""
     # Группа гиперпараметров диаризации («Совещание», «Интервью», «Конференция»):
@@ -113,6 +104,30 @@ class Settings(BaseModel):
     # очереди.  Больше 1 имеет смысл на быстрых CPU (каждая задача держит
     # свой ASR-воркер).
     max_concurrent_jobs: int = Field(default=1, ge=1, le=4)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_fields(cls, data: Any) -> Any:
+        """Старые конфиги: поля, удалённые в 0.4.26, и мёртвые псевдонимы."""
+        if not isinstance(data, dict):
+            return data
+        # max_parallel_jobs → max_concurrent_jobs (лимит очереди теперь 1–4)
+        if "max_concurrent_jobs" not in data and "max_parallel_jobs" in data:
+            try:
+                legacy = int(data["max_parallel_jobs"])  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                legacy = 1
+            data["max_concurrent_jobs"] = max(1, min(4, legacy))
+        data.pop("max_parallel_jobs", None)
+        # external_llm_enabled → llm_provider: флаг включал внешний режим
+        # поверх llamacpp-local; теперь выбор — одним полем llm_provider.
+        if data.pop("external_llm_enabled", False) and (
+            data.get("llm_provider", "llamacpp-local") == "llamacpp-local"
+        ):
+            data["llm_provider"] = "external"
+        if data.get("llm_provider") == "openai-compatible":
+            data["llm_provider"] = "external"
+        return data
 
     @model_validator(mode="after")
     def _migrate_legacy_diarization_path(self) -> Settings:

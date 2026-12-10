@@ -8,24 +8,17 @@
  */
 
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type Language = 'ru' | 'en';
 
 export interface Settings {
   schema_version: number;
   theme: ThemeMode;
-  language: Language;
-  autostart: boolean;
   notifications: boolean;
   close_to_tray: boolean;
-  pause_on_battery: boolean;
   context_menu_enabled: boolean;
-  results_dir: string;
   keep_extracted_audio: boolean;
   asr_model: string;
   llm_model: string;
   cpu_threads: number;
-  max_parallel_jobs: number;
-  external_llm_enabled: boolean;
   external_llm_base_url: string;
   external_llm_api_key: string;
   external_llm_extra_body: string;
@@ -173,57 +166,9 @@ export interface HealthzResponse {
   status: string;
 }
 
-export interface ModelInfo {
-  id: string;
-  kind: string;
-  title: string;
-  size_mb: number;
-  license: string;
-  languages: string[];
-  default: boolean;
-  description: string;
-}
-
 export interface ModelsResponse {
   items: ModelItem[];
   installed: string[];
-}
-
-export interface DiskInfo {
-  mount: string;
-  fs: string;
-  total_gb: number;
-  free_gb: number;
-}
-
-export interface GpuInfo {
-  name: string;
-  vram_gb: number | null;
-  driver: string;
-  /** True for software/virtual display adapters (e.g. Parsec). */
-  virtual?: boolean;
-}
-
-export interface HardwareInfo {
-  cpu: string;
-  cpu_cores: number | null;
-  cpu_threads: number | null;
-  ram_total_gb: number;
-  ram_available_gb: number;
-  disks: DiskInfo[];
-  gpu: GpuInfo[];
-  os: string;
-  python: string;
-  architecture: string;
-}
-
-export interface SystemProfile {
-  schema_version: number;
-  generated_at: string;
-  app_version: string;
-  hardware?: HardwareInfo;
-  tier?: string | null;
-  recommendation?: unknown;
 }
 
 /** The core rejected the session token. */
@@ -449,12 +394,6 @@ export function checkExternalLlm(): Promise<ExternalLlmCheck> {
   });
 }
 
-export function getSystemProfile(): Promise<SystemProfile> {
-  return request<SystemProfile>('/api/v1/system/profile', {
-    timeoutMs: 20_000,
-  });
-}
-
 export interface DiarizationProfileGroup {
   id: string;
   label: string;
@@ -583,7 +522,6 @@ export interface ReviewReport {
     engine: string;
     diarize_model: string;
     profile_id: string;
-    diarize_threshold: number;
     group: Record<string, unknown> | null;
   };
   /** Имена спикеров пользователя: метка «Спикер 3» → «Елена Михайловна». */
@@ -792,13 +730,6 @@ export interface ModelItem {
   } | null;
 }
 
-export interface ModelDownloadProgress {
-  id: string;
-  value: number;
-  phase: string;
-  status?: string;
-}
-
 export interface ModelDownloadResponse {
   id: string;
   status: string;
@@ -816,19 +747,5 @@ export function downloadModel(modelId: string): Promise<ModelDownloadResponse> {
   return request<ModelDownloadResponse>(
     `/api/v1/models/download/${encodeURIComponent(modelId)}`,
     { method: 'POST', timeoutMs: 15_000 },
-  );
-}
-
-export function getModelDownloadProgress(modelId: string): Promise<ModelDownloadProgress> {
-  return request<ModelDownloadProgress>(
-    `/api/v1/models/download/${encodeURIComponent(modelId)}/progress`,
-    { timeoutMs: 10_000 },
-  );
-}
-
-export function importModel(path: string, modelId: string): Promise<ModelDownloadResponse> {
-  return request<ModelDownloadResponse>(
-    '/api/v1/models/import',
-    { method: 'POST', body: { path, id: modelId }, timeoutMs: 15_000 },
   );
 }

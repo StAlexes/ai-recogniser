@@ -179,35 +179,3 @@ export function StageProgress({
     </div>
   );
 }
-
-/** Format a transcript for display and copy: speaker-aware when available. */
-export function transcriptText(job: {
-  text: string;
-  segments: { start_s: number; text: string; speaker: string | null }[];
-}): string {
-  const segments = job.segments.filter((segment) => segment.text.trim() !== '');
-  if (!segments.some((segment) => segment.speaker)) {
-    return job.text.trim();
-  }
-  return segments
-    .map((segment) => {
-      const total = maxClock(segment.start_s);
-      const speaker = segment.speaker ? `${segment.speaker}: ` : '';
-      return `[${total}] ${speaker}${segment.text.trim()}`;
-    })
-    .join('\n');
-}
-
-function maxClock(value: number): string {
-  if (!Number.isFinite(value) || value < 0) {
-    return '00:00';
-  }
-  const total = Math.round(value);
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = total % 60;
-  if (hours > 0) {
-    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-  }
-  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-}

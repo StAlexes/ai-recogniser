@@ -1,4 +1,4 @@
-"""System endpoints: health, version, hardware profile, diarization profiles."""
+"""System endpoints: health, version, diarization profiles."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from fastapi import APIRouter, Request
 
 from airec import __version__
 from airec.asr.diarization_profiles import load_diarization_profiles
-from airec.bench.profile import load_profile, refresh_profile
 from airec.core.paths import AppPaths
 
 router = APIRouter(prefix="/api/v1", tags=["system"])
@@ -32,15 +31,6 @@ def health(request: Request) -> dict[str, object]:
         "data_dir": str(paths.data),
         "ui_built": paths.ui.exists(),
     }
-
-
-@router.get("/system/profile")
-def profile(request: Request, refresh: bool = False) -> dict[str, object]:
-    path = request.app.state.paths.data / "profile.json"
-    if refresh:
-        return refresh_profile(path)
-    cached = load_profile(path)
-    return cached if cached is not None else refresh_profile(path)
 
 
 @router.get("/diarization-profiles")

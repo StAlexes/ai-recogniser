@@ -20,17 +20,6 @@ export function formatBytes(bytes: number): string {
   return `${decimal(bytes / BYTES_IN_GB, 2)} ГБ`;
 }
 
-/** Model sizes come from the catalog in megabytes. */
-export function formatModelSize(sizeMb: number): string {
-  if (!Number.isFinite(sizeMb) || sizeMb <= 0) {
-    return '—';
-  }
-  if (sizeMb >= 1024) {
-    return `${decimal(sizeMb / 1024, 1)} ГБ`;
-  }
-  return `${Math.round(sizeMb)} МБ`;
-}
-
 function plural(count: number, one: string, few: string, many: string): string {
   const mod10 = count % 10;
   const mod100 = count % 100;
@@ -58,15 +47,4 @@ export function formatClock(seconds: number): string {
 
 export function pluralFiles(count: number): string {
   return `${count} ${plural(count, 'файл', 'файла', 'файлов')}`;
-}
-
-export function pluralCores(count: number): string {
-  return `${count} ${plural(count, 'ядро', 'ядра', 'ядер')}`;
-}
-
-export function formatGb(value: number | null | undefined): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) {
-    return '—';
-  }
-  return `${decimal(value, 1)} ГБ`;
 }

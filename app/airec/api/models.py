@@ -63,11 +63,11 @@ def _hf_cached(entry: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def _detect_ollama_models() -> list[dict[str, Any]]:
+def _detect_ollama_models(base_url: str = OLLAMA_BASE_URL) -> list[dict[str, Any]]:
     """Try to detect models installed in a local Ollama instance."""
     try:
         with httpx.Client(timeout=httpx.Timeout(2.0, connect=1.0)) as client:
-            resp = client.get(f"{OLLAMA_BASE_URL}/api/tags")
+            resp = client.get(f"{base_url.rstrip('/')}/api/tags")
             if resp.status_code == 200:
                 data = resp.json()
                 models = []
@@ -145,8 +145,16 @@ def list_models(request: Request) -> dict[str, Any]:
         )
         items.append(info)
 
-    # Add Ollama models (already installed on the computer)
-    ollama_models = _detect_ollama_models()
+    # Add Ollama models (already installed on the computer).  When the Ollama
+    # provider is active, probe the configured base_url so the catalogue and
+    # the summarizer see the same server.
+    settings = request.app.state.settings
+    ollama_url = (
+        settings.external_llm_base_url
+        if settings.llm_provider == "ollama"
+        else OLLAMA_BASE_URL
+    )
+    ollama_models = _detect_ollama_models(ollama_url)
     items.extend(ollama_models)
 
     disk_ids = {m["id"] for m in disk_installed}

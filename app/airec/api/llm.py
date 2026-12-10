@@ -13,7 +13,6 @@ from fastapi import APIRouter, HTTPException, Request
 
 from airec.asr.manager import JobManager
 from airec.core.config import Settings
-from airec.llm.glossary import Glossary
 from airec.llm.providers import LLMError, create_provider
 from airec.llm.runtime import ensure_runtime, find_llama_server
 from airec.llm.summary import Summarizer
@@ -88,17 +87,13 @@ def _external_extra_body(settings: Settings) -> dict[str, Any]:
 def _provider(target: Any, settings: Settings) -> Any:
     app = _app_of(target)
     kind = settings.llm_provider
-    if settings.external_llm_enabled and kind == "llamacpp-local":
-        kind = "external"
     local_model = (
         _resolve_llm_model(app, settings)
         if kind == "llamacpp-local"
         else settings.llm_model
     )
     device = settings.llm_device if kind == "llamacpp-local" else "cpu"
-    extra_body = (
-        _external_extra_body(settings) if kind in {"external", "openai-compatible"} else {}
-    )
+    extra_body = _external_extra_body(settings) if kind == "external" else {}
     signature = (
         kind,
         local_model,
@@ -172,14 +167,12 @@ def _summarize_text(
     app = _app_of(target)
     settings = app.state.settings
     kind = settings.llm_provider
-    if settings.external_llm_enabled and kind == "llamacpp-local":
-        kind = "external"
     if kind == "llamacpp-local" and not _resolve_llm_model(app, settings):
         raise LLMError(
             "GGUF-модель для саммари не найдена. Скачайте модель в менеджере "
             "моделей и выберите её в настройках."
         )
-    if kind in {"external", "openai-compatible", "ollama"}:
+    if kind in {"external", "ollama"}:
         model = (settings.llm_model or "").strip()
         if model in {"", "auto"}:
             raise LLMError(
@@ -190,12 +183,7 @@ def _summarize_text(
     _warn_provider_model_mismatch(settings)
     provider = _provider(app, settings)
     summarizer = Summarizer(provider, instructions=settings.summary_prompt)
-    glossary = getattr(app.state, "llm_glossary", None)
-    if not isinstance(glossary, Glossary):
-        glossary = Glossary.from_dicts([])
-    return summarizer.summarize(
-        glossary.apply(text), progress=progress, ctx_size=settings.llm_ctx_size
-    )
+    return summarizer.summarize(text, progress=progress, ctx_size=settings.llm_ctx_size)
 
 
 def make_summary_runner(app: Any) -> Any:
@@ -214,8 +202,6 @@ def make_summary_runner(app: Any) -> Any:
             raise ValueError("Транскрипт пуст.")
         settings = app.state.settings
         kind = settings.llm_provider
-        if settings.external_llm_enabled and kind == "llamacpp-local":
-            kind = "external"
         if kind == "llamacpp-local":
             custom = settings.llm_server_path.strip() or None
             device = settings.llm_device
@@ -242,8 +228,6 @@ def list_providers(request: Request) -> dict[str, Any]:
     """Available LLM providers and their health."""
     s = request.app.state.settings
     kind = s.llm_provider
-    if kind == "llamacpp-local" and s.external_llm_enabled:
-        kind = "external"
     local_model = (
         _resolve_llm_model(request, s) if kind == "llamacpp-local" else s.llm_model
     )
@@ -278,9 +262,7 @@ def check_external_models(request: Request) -> dict[str, Any]:
     """
     settings = request.app.state.settings
     kind = settings.llm_provider
-    if settings.external_llm_enabled and kind == "llamacpp-local":
-        kind = "external"
-    if kind not in {"external", "openai-compatible", "ollama"}:
+    if kind not in {"external", "ollama"}:
         return {
             "ok": False,
             "error": "Выбран локальный провайдер — проверять доступ нечего.",
@@ -424,11 +406,3 @@ def summarize_preview(request: Request) -> dict[str, Any]:
         "messages": messages,
         "schema_is_fixed": not custom,
     }
-
-
-@router.post("/glossary")
-def update_glossary(request: Request, entries: list[dict[str, str]]) -> dict[str, Any]:
-    """Replace the session glossary with *entries* ([{heard, correct, note}])."""
-    glossary = Glossary.from_dicts(entries)
-    request.app.state.llm_glossary = glossary
-    return {"entries": glossary.as_dicts(), "count": len(glossary)}

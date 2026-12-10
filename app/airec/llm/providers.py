@@ -1,9 +1,9 @@
-"""LLM providers: local llama-server, ollama, openai-compatible.
+"""LLM providers: local llama-server, ollama, external OpenAI-compatible.
 
 All providers implement :class:`LLMProvider`.  The default provider is
 ``llamacpp-local`` which spawns ``llama-server.exe`` as a child process on
 ``127.0.0.1`` and talks to its OpenAI-compatible HTTP API.  External providers
-(ollama / openai-compatible) are used only when explicitly enabled by the user
+(ollama / external) are used only when explicitly enabled by the user
 (ADR-008).
 """
 
@@ -853,7 +853,7 @@ def create_provider(
             gpu_device=gpu_device,
             gpu_layers=gpu_layers,
         )
-    if kind in {"ollama", "openai-compatible", "external"}:
+    if kind in {"ollama", "external"}:
         return ExternalProvider(
             base_url=base_url,
             model=model,

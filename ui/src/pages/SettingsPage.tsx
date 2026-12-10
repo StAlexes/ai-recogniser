@@ -593,6 +593,25 @@ export function SettingsPage({
 
               <div className="settings-row">
                 <div className="settings-row-text">
+                  <span className="settings-label">Хранить извлечённое аудио</span>
+                  <span className="settings-hint">
+                    WAV-копия дорожки из mp3/mp4 остаётся в папке задачи после
+                    распознавания (по умолчанию удаляется).
+                  </span>
+                </div>
+                <div className="settings-control">
+                  <Switch
+                    aria-label="Хранить извлечённое аудио"
+                    checked={settings.keep_extracted_audio}
+                    onChange={(_event, data) => {
+                      update({ keep_extracted_audio: data.checked });
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-text">
                   <span className="settings-label">Одновременно выполняемых задач</span>
                   <span className="settings-hint">
                     Очередь запускает задачи по порядку; это число — сколько из них
@@ -712,6 +731,31 @@ export function SettingsPage({
                       const parsed = Number.parseInt(data.value, 10);
                       if (Number.isFinite(parsed)) {
                         update({ vad_max_segment_s: Math.min(120, Math.max(5, parsed)) });
+                      }
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-text">
+                  <span className="settings-label">Потоки процессора</span>
+                  <span className="settings-hint">
+                    0 — автоматически (все ядра). Ограничение полезно, чтобы
+                    распознавание не занимало весь компьютер.
+                  </span>
+                </div>
+                <div className="settings-control settings-control-rag-k">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={256}
+                    aria-label="Потоки процессора для распознавания"
+                    value={String(settings.cpu_threads)}
+                    onChange={(_event, data) => {
+                      const parsed = Number.parseInt(data.value, 10);
+                      if (Number.isFinite(parsed)) {
+                        update({ cpu_threads: Math.min(256, Math.max(0, parsed)) });
                       }
                     }}
                   />
@@ -974,6 +1018,34 @@ export function SettingsPage({
                         </Option>
                       ))}
                     </Dropdown>
+                  </div>
+                </div>
+              ) : null}
+
+              {settings.llm_device === 'vulkan' ? (
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <span className="settings-label">Слои модели на GPU</span>
+                    <span className="settings-hint">
+                      99 — вся модель на видеоадаптере. Меньше — часть слоёв
+                      считается на CPU (помогает при нехватке видеопамяти).
+                    </span>
+                  </div>
+                  <div className="settings-control settings-control-rag-k">
+                    <Input
+                      type="number"
+                      min={0}
+                      max={99}
+                      aria-label="Слои GGUF-модели на GPU"
+                      value={String(settings.llm_gpu_layers)}
+                      disabled={usesHttpLlm}
+                      onChange={(_event, data) => {
+                        const parsed = Number.parseInt(data.value, 10);
+                        if (Number.isFinite(parsed)) {
+                          update({ llm_gpu_layers: Math.min(99, Math.max(0, parsed)) });
+                        }
+                      }}
+                    />
                   </div>
                 </div>
               ) : null}

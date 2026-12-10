@@ -225,7 +225,6 @@ class TestSummarizerCustomPrompt:
                     llm_model="test-model",
                     summary_prompt="Кастомный промпт из настроек.",
                 ),
-                llm_glossary=None,
                 paths=SimpleNamespace(models=tmp_path / "models"),
             )
         )

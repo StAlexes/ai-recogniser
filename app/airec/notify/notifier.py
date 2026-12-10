@@ -50,18 +50,3 @@ def notify_job_done(job_id: str, filename: str) -> None:
 def notify_job_error(job_id: str, filename: str, error: str) -> None:
     """Уведомление об ошибке задачи."""
     notify("Ошибка", f"Не удалось распознать {filename}: {error}")
-
-
-class Notifier:
-    """Прозрачная обёртка для тестирования."""
-
-    def __init__(self, enabled: bool = True) -> None:
-        self.enabled = enabled
-
-    def done(self, job_id: str, filename: str) -> None:
-        if self.enabled:
-            notify_job_done(job_id, filename)
-
-    def error(self, job_id: str, filename: str, error: str) -> None:
-        if self.enabled:
-            notify_job_error(job_id, filename, error)

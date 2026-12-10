@@ -105,11 +105,6 @@ class TestRegistry:
         cls = diarization.REGISTRY.engine_class_for(r"D:\models\some-custom-onnx")
         assert cls is diarization.WeSpeakerResNetEngine
 
-    def test_known_engines(self) -> None:
-        ids = [engine_id for engine_id, _label in diarization.REGISTRY.known_engines()]
-        assert "pyannote-segmentation-3.0" in ids
-        assert "wespeaker" in ids
-
 
 class TestEngineProfiles:
     def _profiles(self) -> diarization_profiles.DiarizationProfiles:

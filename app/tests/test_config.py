@@ -11,13 +11,13 @@ from airec.core.config import Settings, load_settings, save_settings
 
 def test_settings_roundtrip(tmp_path: Path) -> None:
     path = tmp_path / "config.json"
-    settings = Settings(theme="dark", close_to_tray=False, max_parallel_jobs=2)
+    settings = Settings(theme="dark", close_to_tray=False, max_concurrent_jobs=2)
     save_settings(path, settings)
     loaded = load_settings(path)
 
     assert loaded.theme == "dark"
     assert loaded.close_to_tray is False
-    assert loaded.max_parallel_jobs == 2
+    assert loaded.max_concurrent_jobs == 2
 
 
 def test_llm_device_settings_roundtrip_and_defaults(tmp_path: Path) -> None:
@@ -61,13 +61,35 @@ def test_vad_settings_defaults_and_bounds() -> None:
 
     assert settings.vad_enabled is True
     assert settings.vad_max_segment_s == 30
-    assert settings.vad_min_silence_ms == 300
-    assert settings.vad_speech_pad_ms == 100
 
     with pytest.raises(ValidationError):
         Settings(vad_max_segment_s=1000)
+
+
+def test_legacy_settings_fields_migrate() -> None:
+    """Поля, удалённые в 0.4.26, переносятся в новые (старые конфиги)."""
+    migrated = Settings.model_validate({"max_parallel_jobs": 3})
+    assert migrated.max_concurrent_jobs == 3
+
+    clamped = Settings.model_validate({"max_parallel_jobs": 8})
+    assert clamped.max_concurrent_jobs == 4
+
+    external = Settings.model_validate(
+        {"external_llm_enabled": True, "llm_provider": "llamacpp-local"}
+    )
+    assert external.llm_provider == "external"
+
+    local_kept = Settings.model_validate(
+        {"external_llm_enabled": False, "llm_provider": "llamacpp-local"}
+    )
+    assert local_kept.llm_provider == "llamacpp-local"
+
+    alias = Settings.model_validate({"llm_provider": "openai-compatible"})
+    assert alias.llm_provider == "external"
+
+    # Неизвестные поля по-прежнему игнорируются
     with pytest.raises(ValidationError):
-        Settings(vad_min_silence_ms=0)
+        Settings.model_validate({"llm_provider": "mystery"})
 
 
 def test_diarization_model_default_and_legacy_path() -> None:

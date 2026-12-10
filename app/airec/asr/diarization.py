@@ -2132,9 +2132,6 @@ class DiarizationRegistry:
             return self._engine_classes[PyannoteSegmentationEngine.id]
         return self._engine_classes[WeSpeakerResNetEngine.id]
 
-    def known_engines(self) -> list[tuple[str, str]]:
-        return [(engine.id, engine.label) for engine in self._engine_classes.values()]
-
 
 REGISTRY = DiarizationRegistry()
 REGISTRY.register(PyannoteSegmentationEngine)

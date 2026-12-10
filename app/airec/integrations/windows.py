@@ -172,22 +172,6 @@ def unregister_context_menu() -> bool:
     return ok
 
 
-def context_menu_registered() -> bool:
-    """True when at least one supported extension has the menu entry."""
-    if os.name != "nt":
-        return False
-    winreg = _winreg()
-    for path in _context_menu_paths():
-        try:
-            with winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER, path + r"\command"
-            ):
-                return True
-        except OSError:
-            continue
-    return False
-
-
 def register_protocol() -> bool:
     """Register ``airec://`` so toast buttons can activate the running app."""
     if os.name != "nt":

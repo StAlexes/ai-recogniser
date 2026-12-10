@@ -50,7 +50,7 @@ from airec.asr.service import (
     diarize_transcription,
     transcribe,
 )
-from airec.asr.vad import DEFAULT_THRESHOLD
+from airec.asr.vad import DEFAULT_MIN_SILENCE_MS, DEFAULT_SPEECH_PAD_MS, DEFAULT_THRESHOLD
 from airec.core.config import Settings
 from airec.core.db import Database
 from airec.core.paths import AppPaths
@@ -296,15 +296,12 @@ class JobManager:
         """
         return load_diarization_profiles(self._paths.data)
 
-    def _effective_vad_overrides(
-        self, settings: Settings
-    ) -> tuple[float, int, float, int]:
+    def _effective_vad_overrides(self) -> tuple[float, int, float, int]:
         """(threshold, min_speech_ms, min_silence_ms, speech_pad_ms) для стадии.
 
-        Калиброванная секция ``vad`` из внешнего файла перекрывает старые
-        ``Settings.vad_min_silence_ms``/``vad_speech_pad_ms`` (и добавляет
-        threshold/min_speech, которых в настройках не было); когда файла нет,
-        действуют прежние значения из настроек и встроенные дефолты.
+        Калиброванная секция ``vad`` из внешнего файла перекрывает встроенные
+        значения (threshold/min_speech, которых в настройках не было); когда
+        файла нет, действуют прежние дефолты Silero.
         """
         if profiles_file_exists(self._paths.data):
             vad = self._load_profiles().vad
@@ -317,8 +314,8 @@ class JobManager:
         return (
             DEFAULT_THRESHOLD,
             250,
-            settings.vad_min_silence_ms,
-            settings.vad_speech_pad_ms,
+            DEFAULT_MIN_SILENCE_MS,
+            DEFAULT_SPEECH_PAD_MS,
         )
 
     def _resolve_ffmpeg(
@@ -1202,7 +1199,7 @@ class JobManager:
         try:
             ffmpeg = self._resolve_ffmpeg(source, progress=progress, cancel=check_cancel)
             vad_threshold, vad_min_speech_ms, vad_min_silence_ms, vad_speech_pad_ms = (
-                self._effective_vad_overrides(settings)
+                self._effective_vad_overrides()
             )
             result = self._transcriber(
                 source,
@@ -1221,7 +1218,6 @@ class JobManager:
                 # Diarization is an independent stage; the recognition worker
                 # must never block on it so it can be stopped/restarted alone.
                 diarize_enabled=False,
-                diarize_threshold=settings.diarize_threshold,
                 diarize_model=settings.diarize_model,
                 diarize_model_path=settings.diarize_model_path,
                 models_dir=self._paths.models,
@@ -1878,7 +1874,6 @@ class JobManager:
             "engine": engine,
             "diarize_model": settings.diarize_model,
             "profile_id": profile_id,
-            "diarize_threshold": settings.diarize_threshold,
         }
         try:
             profiles = load_diarization_profiles(self._paths.data)
@@ -2226,7 +2221,6 @@ class JobManager:
                 work_dir=work_dir,
                 stage_progress=lambda _stage, value, phase: progress(value, phase),
                 cancel=check_cancel,
-                diarize_threshold=settings.diarize_threshold,
                 diarize_model=settings.diarize_model,
                 diarize_model_path=settings.diarize_model_path,
                 diarize_profile=profile_id,

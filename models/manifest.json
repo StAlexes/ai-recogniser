@@ -158,18 +158,6 @@
       "license": "MIT",
       "note": "GPU-ускорение саммари через Vulkan: NVIDIA, AMD и Intel (включая iGPU). Скачивается при первом запуске с устройством GPU.",
       "purpose": "саммаризация"
-    },
-    {
-      "id": "silero-vad-v5-onnx",
-      "kind": "vad",
-      "title": "Silero VAD ONNX",
-      "filename": "silero_vad.onnx",
-      "url": "https://huggingface.co/istupakov/silero-vad-onnx/resolve/main/silero_vad.onnx",
-      "size_bytes": 2327524,
-      "sha256": "",
-      "license": "MIT",
-      "note": "Нарезка длинных аудио на речевые сегменты",
-      "purpose": "VAD-нарезка"
     }
   ]
 }

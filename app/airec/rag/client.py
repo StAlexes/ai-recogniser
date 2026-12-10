@@ -230,10 +230,6 @@ class RagKbClient:
         return result
 
 
-def client_from_settings(settings: Settings) -> RagKbClient:
-    return RagKbClient(settings.rag_url)
-
-
 def disabled_status(settings: Settings) -> dict[str, Any]:
     return {
         "enabled": False,
