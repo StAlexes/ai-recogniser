@@ -763,7 +763,9 @@ textarea {
 
 .job-stage-controls {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  /* 180px: три карточки умещаются в один ряд уже при 600px контента —
+     при узком окне ряд управления этапами не складывается в 2+1. */
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 10px;
   padding: 4px 16px 12px;
 }
@@ -913,6 +915,9 @@ textarea {
   flex-direction: column;
   gap: 12px;
   padding: 12px 16px;
+  /* Внутри job-page фиксированной высоты секция не должна сжиматься:
+     иначе overflow-x:auto добавит и вертикальный скролл с обрезкой. */
+  flex-shrink: 0;
 }
 
 .job-toolbar-actions {
@@ -2470,7 +2475,8 @@ textarea {
   }
 }
 
-@media (max-width: 900px) {
+/* Узкое окно десктопа (min 960px): сайдбар уже, тулбар задачи без подписей */
+@media (max-width: 1150px) {
   .app-shell {
     grid-template-columns: 220px minmax(0, 1fr);
   }
@@ -2486,9 +2492,33 @@ textarea {
   .settings-control-model {
     width: 240px;
   }
+
+  /* Кнопки тулбара задачи остаются в одну линию: подписи скрываются,
+     остаются иконки (доступные имена дают aria-label в JobPage). */
+  .job-toolbar-actions .job-toolbar-label {
+    display: none;
+  }
+
+  .job-profile-inline .fui-Dropdown {
+    min-width: 120px;
+  }
+
+  /* Страховка: не обрезать ряд, а прокручивать */
+  .job-toolbar {
+    overflow-x: auto;
+  }
+
+  /* Ряд проверки спикеров переносится, имя не сжимается в ноль */
+  .review-speaker-row {
+    flex-wrap: wrap;
+  }
+
+  .review-speakers-hint {
+    white-space: normal;
+  }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 980px) {
   .app-shell {
     grid-template-columns: 196px minmax(0, 1fr);
   }
@@ -2565,6 +2595,15 @@ textarea {
 
   .brand {
     padding-bottom: 12px;
+  }
+
+  /* Низкое окно: панели задачи не должны выталкивать страницу за экран */
+  .job-transcript-panel {
+    min-height: 240px;
+  }
+
+  .prompt-editor-textarea textarea {
+    min-height: 240px;
   }
 }
 

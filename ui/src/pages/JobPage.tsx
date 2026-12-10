@@ -1408,26 +1408,32 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
           <Button
             size="small"
             icon={<FolderOpenRegular />}
+            aria-label="Папка с результатом"
+            title="Папка с результатом"
             onClick={() => {
               void handleOpenFolder();
             }}
             disabled={job === null}
           >
-            Папка
+            <span className="job-toolbar-label">Папка</span>
           </Button>
           <Button
             size="small"
             icon={<DocumentArrowRightRegular />}
+            aria-label="Исходный файл"
+            title="Исходный файл"
             onClick={() => {
               void handleRevealSource();
             }}
             disabled={job === null}
           >
-            Исходный файл
+            <span className="job-toolbar-label">Исходный файл</span>
           </Button>
           <Button
             size="small"
             icon={saving ? <Spinner size="tiny" /> : <SaveRegular />}
+            aria-label="Сохранить как…"
+            title="Сохранить как…"
             disabled={
               job === null ||
               job.status !== 'done' ||
@@ -1438,28 +1444,32 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
               void handleSave();
             }}
           >
-            Сохранить как…
+            <span className="job-toolbar-label">Сохранить как…</span>
           </Button>
           <Button
             size="small"
             icon={<CopyRegular />}
+            aria-label="Копировать текст"
+            title="Копировать текст"
             disabled={viewText === ''}
             onClick={() => {
               void handleCopy();
             }}
           >
-            Копировать
+            <span className="job-toolbar-label">Копировать</span>
           </Button>
           {job !== null && isActive(job.status) ? (
             <Button
               appearance="subtle"
               size="small"
               icon={<DismissRegular />}
+              aria-label="Отменить задачу"
+              title="Отменить задачу"
               onClick={() => {
                 void handleCancel();
               }}
             >
-              Отменить
+              <span className="job-toolbar-label">Отменить</span>
             </Button>
           ) : null}
           {job !== null && job.status === 'queued' && job.paused ? (
@@ -1467,11 +1477,13 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
               appearance="subtle"
               size="small"
               icon={<PlayRegular />}
+              aria-label="Запустить задачу"
+              title="Запустить задачу"
               onClick={() => {
                 void handleStart();
               }}
             >
-              Запустить
+              <span className="job-toolbar-label">Запустить</span>
             </Button>
           ) : null}
         </div>

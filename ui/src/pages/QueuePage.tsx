@@ -34,6 +34,7 @@ import type { JobSummary } from '../api';
 import { Dropzone } from '../components/Dropzone';
 import { InfoCard } from '../components/InfoCard';
 import { PageHeader } from '../components/PageHeader';
+import { LoadingState } from '../components/PageState';
 import {
   addFilesViaBridge,
   hasDesktopBridge,
@@ -92,6 +93,8 @@ interface QueuePageProps {
 export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
   const [files, setFiles] = useState<SelectedFile[]>([]);
   const [jobs, setJobs] = useState<JobSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [pollError, setPollError] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,13 +105,22 @@ export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
   const nextId = useRef(0);
   const uploadingRef = useRef(false);
 
-  const refreshJobs = async (): Promise<void> => {
+  const refreshJobs = async (initial = false): Promise<void> => {
     try {
       const response = await getJobs();
       setJobs(response.items);
+      setPollError(false);
     } catch (reason: unknown) {
       if (reason instanceof AuthError) {
         onAuthError();
+        return;
+      }
+      if (initial) {
+        setPollError(true);
+      }
+    } finally {
+      if (initial) {
+        setLoading(false);
       }
     }
   };
@@ -132,7 +144,7 @@ export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
   }, [onAuthError]);
 
   useEffect(() => {
-    void refreshJobs();
+    void refreshJobs(true);
     return undefined;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -559,7 +571,17 @@ export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
         </section>
       )}
 
-      {jobs.length > 0 ? (
+      {pollError ? (
+        <MessageBar intent="warning" className="queue-notice">
+          <MessageBarBody>
+            Не удалось получить список задач — убедитесь, что ядро запущено.
+          </MessageBarBody>
+        </MessageBar>
+      ) : null}
+
+      {loading ? (
+        <LoadingState label="Загрузка очереди…" />
+      ) : jobs.length > 0 ? (
         <section className="jobs-panel surface" aria-labelledby="jobs-title">
           <div className="files-head">
             <h2 id="jobs-title" className="files-title">
@@ -676,6 +698,7 @@ export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
           </ul>
         </section>
       ) : null}
+
 
       <div className="info-grid">
         <InfoCard tone="brand" icon={<SparkleRegular fontSize={18} />} title="GigaAM v3 · 214 МБ">

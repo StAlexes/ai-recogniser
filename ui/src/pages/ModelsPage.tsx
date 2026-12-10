@@ -141,10 +141,20 @@ export function ModelsPage({ onBack, onAuthError }: ModelsPageProps) {
   useEffect(() => {
     void loadModels(true);
     const timer = window.setInterval(() => {
-      void loadModels(false);
+      // Скрытая вкладка не должна генерировать фоновый трафик
+      if (!document.hidden) {
+        void loadModels(false);
+      }
     }, 2000);
+    const onVisible = (): void => {
+      if (!document.hidden) {
+        void loadModels(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [loadModels]);
 

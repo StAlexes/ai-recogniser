@@ -88,9 +88,40 @@ export function SettingsPage({
     'idle'
   );
   // Отдельный экран правки промпта саммаризации: черновик живёт до нажатия
-  // «Сохранить»/«Отменить», настройки в это время не трогаются.
+  // «Сохранить»/«Отменить», настройки в это время не трогаются.  Черновик
+  // дополнительно хранится в sessionStorage: сброс страницы (ошибка, потеря
+  // доступа) не теряет набранный текст.
   const [promptEditorOpen, setPromptEditorOpen] = useState(false);
   const [promptDraft, setPromptDraft] = useState('');
+
+  const openPromptEditor = (): void => {
+    let stored: string | null = null;
+    try {
+      stored = window.sessionStorage.getItem('airec.promptDraft');
+    } catch {
+      stored = null;
+    }
+    setPromptDraft(stored ?? settings?.summary_prompt ?? '');
+    setPromptEditorOpen(true);
+  };
+
+  const changePromptDraft = (value: string): void => {
+    setPromptDraft(value);
+    try {
+      window.sessionStorage.setItem('airec.promptDraft', value);
+    } catch {
+      // sessionStorage недоступен — черновик живёт только в состоянии
+    }
+  };
+
+  const closePromptEditor = (): void => {
+    try {
+      window.sessionStorage.removeItem('airec.promptDraft');
+    } catch {
+      // игнорируем
+    }
+    setPromptEditorOpen(false);
+  };
   // Vulkan-адаптеры для GPU-саммари (запрашиваются при llm_device=vulkan).
   const [llmDevices, setLlmDevices] = useState<LlmDevice[]>([]);
   // Проверка доступа к внешнему LLM-серверу (кнопка «Проверить»).
@@ -388,7 +419,7 @@ export function SettingsPage({
             объём, формат ответа (разделы, списки, таблицы). Пусто — встроенная
             инструкция со стандартной структурой."
           actions={
-            <Button icon={<ArrowLeftRegular />} onClick={() => setPromptEditorOpen(false)}>
+            <Button icon={<ArrowLeftRegular />} onClick={closePromptEditor}>
               Отменить
             </Button>
           }
@@ -406,7 +437,7 @@ export function SettingsPage({
             rows={14}
             maxLength={4000}
             onChange={(_event, data) => {
-              setPromptDraft(data.value);
+              changePromptDraft(data.value);
             }}
           />
           <p className="settings-footnote">
@@ -417,18 +448,12 @@ export function SettingsPage({
               appearance="primary"
               onClick={() => {
                 update({ summary_prompt: promptDraft });
-                setPromptEditorOpen(false);
+                closePromptEditor();
               }}
             >
               Сохранить
             </Button>
-            <Button
-              onClick={() => {
-                setPromptEditorOpen(false);
-              }}
-            >
-              Отменить
-            </Button>
+            <Button onClick={closePromptEditor}>Отменить</Button>
           </div>
         </section>
       </div>
@@ -1248,10 +1273,7 @@ export function SettingsPage({
                   <Button
                     className="settings-prompt-open"
                     icon={<EditRegular />}
-                    onClick={() => {
-                      setPromptDraft(settings.summary_prompt);
-                      setPromptEditorOpen(true);
-                    }}
+                    onClick={openPromptEditor}
                   >
                     {settings.summary_prompt.trim() === '' ? 'Написать промпт' : 'Изменить промпт'}
                   </Button>
