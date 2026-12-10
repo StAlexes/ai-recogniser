@@ -1,0 +1,25 @@
+# AI Recogniser: headless server mode (Linux, systemd).
+# Copy to /etc/systemd/system/airec-server.service, adjust User, WorkingDirectory
+# and the venv path, then:  systemctl daemon-reload && systemctl enable --now airec-server
+#
+# The repo checkout runs the core straight from the venv:
+#   .venv/bin/python -m airec --host 0.0.0.0 --port 8765
+# The UI must be built beforehand (cd ui && npm run build) — the core serves ui/dist.
+
+[Unit]
+Description=AI Recogniser core (web UI server)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=CHANGEME
+WorkingDirectory=/opt/ai-recogniser
+ExecStart=/opt/ai-recogniser/.venv/bin/python -m airec --host 0.0.0.0 --port 8765
+Restart=on-failure
+RestartSec=5
+# Данные лежат в ~/.local/share/AIRecogniser; для другого пути:
+# Environment=AIREC_DATA_DIR=/var/lib/airec
+
+[Install]
+WantedBy=multi-user.target

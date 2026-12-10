@@ -55,7 +55,7 @@ import type {
   StageKey,
 } from '../api';
 import { PageHeader } from '../components/PageHeader';
-import { openResultFolder, revealSourceFile, saveResultAs } from '../desktop';
+import { hasDesktopBridge, openResultFolder, revealSourceFile, saveResultAs } from '../desktop';
 import { formatBytes, formatClock } from '../format';
 import {
   describeError,
@@ -256,6 +256,9 @@ function StageControl({
 }
 
 export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
+  // В браузере (серверный режим) «Папка»/«Исходный файл» открывали бы
+  // папки на машине сервера — скрываем их, остальное работает и так.
+  const desktop = hasDesktopBridge();
   const [job, setJob] = useState<JobDetail | null>(null);
   // Единая верхняя плашка: и сообщения, и ошибки.  Всё, что раньше показывалось
   // плашкой внизу страницы, выводится здесь.
@@ -1405,30 +1408,34 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
               </Dropdown>
             </span>
           ) : null}
-          <Button
-            size="small"
-            icon={<FolderOpenRegular />}
-            aria-label="Папка с результатом"
-            title="Папка с результатом"
-            onClick={() => {
-              void handleOpenFolder();
-            }}
-            disabled={job === null}
-          >
-            <span className="job-toolbar-label">Папка</span>
-          </Button>
-          <Button
-            size="small"
-            icon={<DocumentArrowRightRegular />}
-            aria-label="Исходный файл"
-            title="Исходный файл"
-            onClick={() => {
-              void handleRevealSource();
-            }}
-            disabled={job === null}
-          >
-            <span className="job-toolbar-label">Исходный файл</span>
-          </Button>
+          {desktop ? (
+            <Button
+              size="small"
+              icon={<FolderOpenRegular />}
+              aria-label="Папка с результатом"
+              title="Папка с результатом"
+              onClick={() => {
+                void handleOpenFolder();
+              }}
+              disabled={job === null}
+            >
+              <span className="job-toolbar-label">Папка</span>
+            </Button>
+          ) : null}
+          {desktop ? (
+            <Button
+              size="small"
+              icon={<DocumentArrowRightRegular />}
+              aria-label="Исходный файл"
+              title="Исходный файл"
+              onClick={() => {
+                void handleRevealSource();
+              }}
+              disabled={job === null}
+            >
+              <span className="job-toolbar-label">Исходный файл</span>
+            </Button>
+          ) : null}
           <Button
             size="small"
             icon={saving ? <Spinner size="tiny" /> : <SaveRegular />}

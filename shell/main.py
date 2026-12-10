@@ -1270,7 +1270,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     raw_args = list(sys.argv[1:] if argv is None else argv)
     # In a frozen build the same exe hosts the core in a child process.
-    if raw_args[:1] == ["--core-worker"]:
+    # ``--server`` runs the core directly (headless UI server, e.g. via
+    # Task Scheduler / systemd); everything after it goes to the core.
+    if raw_args[:1] in (["--core-worker"], ["--server"]):
         from airec.__main__ import main as core_main
 
         return core_main(raw_args[1:])

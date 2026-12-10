@@ -91,6 +91,8 @@ interface QueuePageProps {
 }
 
 export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
+  // В браузере (серверный режим) «Папка» открыла бы папку на сервере.
+  const desktop = hasDesktopBridge();
   const [files, setFiles] = useState<SelectedFile[]>([]);
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -645,16 +647,18 @@ export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
                   </div>
 
                   <div className="job-actions">
-                    <Button
-                      appearance="subtle"
-                      size="small"
-                      icon={<FolderOpenRegular />}
-                      onClick={() => {
-                        void handleOpenFolder(job.id);
-                      }}
-                    >
-                      Папка
-                    </Button>
+                    {desktop ? (
+                      <Button
+                        appearance="subtle"
+                        size="small"
+                        icon={<FolderOpenRegular />}
+                        onClick={() => {
+                          void handleOpenFolder(job.id);
+                        }}
+                      >
+                        Папка
+                      </Button>
+                    ) : null}
                     {isActive(job.status) ? (
                       <Button
                         appearance="subtle"

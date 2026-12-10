@@ -12,7 +12,7 @@ import {
   ListRegular,
   SettingsRegular,
 } from '@fluentui/react-icons';
-import { minimizeToTray, quitApp } from '../desktop';
+import { hasDesktopBridge, minimizeToTray, quitApp } from '../desktop';
 import { StatusDot } from './StatusDot';
 
 export type PageKey = 'queue' | 'knowledge' | 'settings' | 'models';
@@ -49,6 +49,8 @@ export function Sidebar({
     : coreOnline
       ? 'Ядро доступно'
       : 'Ядро недоступно';
+  // В браузере (серверный режим) трей и выход из оболочки недоступны.
+  const desktop = hasDesktopBridge();
 
   return (
     <aside className="sidebar">
@@ -107,29 +109,33 @@ export function Sidebar({
               <div className="about-name">AI Recogniser</div>
               <div className="about-note">Локальное распознавание</div>
             </div>
-            <button
-              type="button"
-              className="about-close"
-              aria-label="Свернуть в трей"
-              title="Свернуть в трей"
-              onClick={() => {
-                minimizeToTray();
-              }}
-            >
-              <DismissRegular fontSize={16} aria-hidden="true" />
-            </button>
+            {desktop ? (
+              <button
+                type="button"
+                className="about-close"
+                aria-label="Свернуть в трей"
+                title="Свернуть в трей"
+                onClick={() => {
+                  minimizeToTray();
+                }}
+              >
+                <DismissRegular fontSize={16} aria-hidden="true" />
+              </button>
+            ) : null}
           </div>
 
-          <button
-            type="button"
-            className="about-exit"
-            onClick={() => {
-              quitApp();
-            }}
-          >
-            <DoorRegular fontSize={16} aria-hidden="true" />
-            Выход
-          </button>
+          {desktop ? (
+            <button
+              type="button"
+              className="about-exit"
+              onClick={() => {
+                quitApp();
+              }}
+            >
+              <DoorRegular fontSize={16} aria-hidden="true" />
+              Выход
+            </button>
+          ) : null}
 
           <dl className="about-list">
             <div className="about-row">
