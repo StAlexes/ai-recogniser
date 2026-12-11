@@ -1,8 +1,8 @@
 # Сборка нативного exe
 
-Документ описывает M1-сборку десктопного приложения: one-folder exe с ядром, UI и ASR-стеком.
-Установщик Inno Setup, подпись кода и офлайн-бандл моделей появятся на этапе M6; здесь — рабочая
-сборка, которую можно запускать без Python.
+Документ описывает рабочую сборку десктопного приложения: one-folder exe с ядром, UI и ASR-стеком,
+которую можно запускать без Python. Установщик Inno Setup, подпись кода и офлайн-бандл моделей —
+в планах; переносить сборку на другую машину можно уже сейчас (см. «Ограничения текущей сборки»).
 
 ## Что получается
 
@@ -26,8 +26,9 @@ One-folder выбран осознанно: при one-file PyInstaller расп
 а дочерний процесс ядра распаковывал бы его второй раз. Для архитектуры «shell + core worker»
 это заметно увеличивает старт и расход диска. Готовый установщик сможет упаковать эту папку.
 
-Текущий размер сборки (2026-10-23): **`AI Recogniser.exe` ~14.6 МБ**, `_internal` **~210.8 МБ**,
-769 файлов. Модель GigaAM (~215 МБ) в поставку не входит и скачивается при первом распознавании.
+Текущий размер сборки (0.4.28, 2026-12-11): **`AI Recogniser.exe` ~14.8 МБ**, `_internal`
+**~127 МБ** (755 файлов). Модель GigaAM (~215 МБ) в поставку не входит и скачивается при
+первом распознавании.
 
 ## Требования к сборочной машине
 
@@ -81,7 +82,9 @@ PyInstaller — только сборочная зависимость (extra `b
 | `multipart\`, `python_multipart\` | python-multipart | приём загруженных файлов |
 
 FFmpeg в поставку не входит: LGPL-сборка скачивается по требованию в папку данных
-(`data\runtime\ffmpeg\`) при первом не-WAV файле и проверяется по размеру и SHA-256.
+(`data\runtime\ffmpeg\`) при первом не-WAV файле и проверяется по размеру и по файлу
+контрольных сумм `checksums.sha256` из того же релиза BtbN. Если `ffmpeg.exe` уже есть в
+`PATH` или в `bin` рядом с exe, скачивание не выполняется.
 
 Спецификация использует `collect_all` для `onnx_asr`, `onnxruntime` и
 `python-multipart`, потому что часть импортов и бинарников создаётся динамически и не видна
@@ -119,7 +122,7 @@ $smoke = Join-Path $env:TEMP "airec-exe-smoke"
 Remove-Item -Recurse -Force $smoke -ErrorAction SilentlyContinue
 $env:AIREC_DATA_DIR = $smoke
 $out = Join-Path $env:TEMP "airec-smoke-out.txt"
-$exe = ".\dist\AI Recogniser 0.2.1\AI Recogniser.exe"
+$exe = ".\dist\AI Recogniser 0.4.28\AI Recogniser.exe"
 $p = Start-Process -FilePath $exe `
     -ArgumentList "--smoke-test" -Wait -PassThru `
     -RedirectStandardOutput $out
@@ -128,7 +131,7 @@ Get-Content $out -Encoding utf8
 ```
 
 В текущей сборке JSON печатается в stdout, например
-`{"ok": true, "port": 12120, "version": "0.2.1", "ui_built": true}`; тот же результат
+`{"ok": true, "port": 12120, "version": "0.4.28", "ui_built": true}`; тот же результат
 пишется в `<data>\logs\shell.log`. Используйте `Start-Process -Wait`, потому что GUI-exe,
 запущенный через `&`, не всегда дожидается завершения в PowerShell. Подставьте свою версию:
 папка сборки называется `dist\AI Recogniser <версия>`.
@@ -143,7 +146,7 @@ $data = Join-Path $env:TEMP "airec-exe-run"
 Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $data | Out-Null
 $env:AIREC_DATA_DIR = $data
-$dist = ".\dist\AI Recogniser 0.2.1"
+$dist = ".\dist\AI Recogniser 0.4.28"
 $core = Start-Process -FilePath "$dist\AI Recogniser.exe" `
     -ArgumentList "--core-worker", "--port", "8766", "--no-auth" `
     -WorkingDirectory $dist -PassThru
@@ -164,10 +167,11 @@ Stop-Process -Id $core.Id
 ### 2a. Длинный файл и VAD
 
 Проверяет, что запись длиннее прежнего лимита 300 с не падает с ошибкой ONNX, а режется на
-сегменты. Можно склеить тестовый файл из `data/poc/gigaam-example.mp3`:
+сегменты. Можно склеить тестовый файл из `data/poc/gigaam-example.mp3`. Понадобится любой
+ffmpeg — например, тот, что приложение уже скачало в папку данных:
 
 ```powershell
-$ff = (Resolve-Path ".\.venv\Lib\site-packages\imageio_ffmpeg\binaries\ffmpeg-*.exe").Path
+$ff = "$env:LOCALAPPDATA\AIRecogniser\runtime\ffmpeg\bin\ffmpeg.exe"
 & $ff -nostdin -hide_banner -loglevel error -y -stream_loop 30 `
     -i "data\poc\gigaam-example.mp3" -t 678 -vn -ac 1 -ar 16000 -c:a pcm_s16le `
     "$env:TEMP\airec-long-678s.wav"
@@ -218,24 +222,33 @@ CDP только на loopback. В обычном запуске порт не �
 
 ## Ограничения текущей сборки
 
-- **ASR:** GigaAM v3 e2e CTC int8 на CPU, Silero VAD для длинных записей. Диаризация и
-  экспорт с тайм-кодами (TXT/SRT/VTT/Markdown/JSON) доступны в приложении и через API.
-- **Очередь:** in-memory, один worker; состояние задач в SQLite WAL
-  (`data/airec_jobs.sqlite`), выживает при перезапуске. Отмена и повтор доступны через
-  API `POST /api/v1/jobs/{id}/cancel` и `POST /api/v1/jobs/{id}/retry`. Исходный файл
-  хранится в `results/<job_id>/source<ext>`. Незавершённая задача после перезапуска
-  помечается как прерванная.
+- **ASR:** GigaAM v3 e2e CTC int8 на CPU (опционально Multilingual CTC для
+  RU/EN/KK/KY/UZ), Silero VAD для длинных записей. Диаризация (pyannote + WeSpeaker,
+  пресеты, режим проверки спикеров) и экспорт с тайм-кодами (TXT/SRT/VTT/Markdown/JSON)
+  доступны в приложении и через API.
+- **Очередь:** до 4 параллельных задач (настройка «Параллельные задачи», 1–4, по умолчанию
+  1), запуск в порядке добавления. Состояние задач в SQLite WAL (`data/airec_jobs.sqlite`),
+  выживает при перезапуске. Отмена и повтор доступны через API
+  `POST /api/v1/jobs/{id}/cancel` и `POST /api/v1/jobs/{id}/retry`. Исходный файл хранится
+  в `results/<job_id>/source<ext>`. Незавершённая задача после перезапуска помечается как
+  прерванная.
 - **Менеджер моделей:** каталог и скачивание моделей с проверкой SHA-256
   (`app/airec/models/`, API `GET /api/v1/models`, `POST /api/v1/models/download/{id}`).
-- **Оповещения:** Windows toast-уведомления через иконку трея при завершении и ошибке задач.
-- **Экспорт:** только `.txt` в `transcript.txt`; через API `GET /api/v1/jobs/{id}/export`
-  доступны SRT, VTT, Markdown, JSON с тайм-кодами сегментов VAD.
-- **Результаты:** только `.txt`; экспорт SRT/VTT/Markdown — позже.
+- **Саммари:** локальная LLM через встроенный llama-server (GGUF из каталога моделей) или
+  внешний сервер; рендер Markdown в UI, копирование отформатированного саммари в буфер.
+- **Оповещения:** Windows-тосты: «Новая задача» при приёме файлов из Проводника — клик
+  открывает окно приложения; о завершении оповещает один раз после всего автоконвейера
+  (распознавание + диаризация + саммари по настройкам); ошибки — отдельным тостом.
+- **Экспорт:** в UI «Сохранить как…» (нативный диалог; в браузерном режиме — скачивание) и
+  через API `GET /api/v1/jobs/{id}/export?format=…&view=…` — txt, srt, vtt, md, json,
+  включая расшифровку с диаризацией, саммари и отчёт проверки спикеров.
+- **Серверный режим:** exe работает головным сервером (`--server --host 0.0.0.0`): API и
+  веб-интерфейс с токеном; готовые скрипты в `deploy/` (Windows-служба/файрвол, systemd).
 - **RAG:** внешний `ragkb`; индекс и модель не входят в exe. Без сервиса доступность RAG
   показывается как ошибка, остальное приложение работает.
-- **Модель:** GigaAM скачивается при первом запуске; офлайн-бандл — M6.
-- **ffmpeg:** используется GPLv3-бинарник из `imageio-ffmpeg 0.6.0`; до релиза нужна LGPL-сборка
-  или GPL-совместимая поставка (см. `docs/LICENSES.md`).
+- **Модели и ffmpeg:** GigaAM и Silero VAD скачиваются при первом запуске в кэш Hugging
+  Face; ffmpeg — при первом не-WAV файле (LGPL-сборка BtbN, rolling-релиз `latest`,
+  проверка по `checksums.sha256`; см. `docs/LICENSES.md`). Офлайн-бандл моделей — в планах.
 - **Установка:** нет установщика, обновлений, ассоциаций файлов и подписи; SmartScreen может
   предупредить. One-folder нужно распространять целиком; один exe без `_internal` не работает.
 - **Windows 10:** нужен WebView2 Runtime; установщик позже добавит bootstrapper/проверку.
