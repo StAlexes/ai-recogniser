@@ -55,7 +55,9 @@ import type {
   StageKey,
 } from '../api';
 import { PageHeader } from '../components/PageHeader';
+import { Markdown } from '../components/Markdown';
 import { hasDesktopBridge, openResultFolder, revealSourceFile, saveResultAs } from '../desktop';
+import { summaryEmailHtml } from '../emailHtml';
 import { formatBytes, formatClock } from '../format';
 import {
   describeError,
@@ -111,12 +113,13 @@ function summaryList(value: unknown): any[] {
 
 /** Formatted summary content, rendered inside the shared result panel. */
 function SummaryBody({ summary }: { summary: Record<string, any> }) {
-  // Кастомный промпт возвращает свободный текст (custom: true) — показываем
-  // его как есть: пользователь сам задаёт оформление в настройках.
+  // Кастомный промпт возвращает свободный текст (custom: true) с разделами,
+  // списками и таблицами — рендерим как Markdown: пользователь сам задаёт
+  // оформление в настройках.
   if (summary.custom === true && typeof summary.tl_dr === 'string') {
     return (
       <div className="summary-body">
-        <div className="summary-tldr">{summary.tl_dr || 'Пустой ответ модели.'}</div>
+        <Markdown text={summary.tl_dr || 'Пустой ответ модели.'} />
       </div>
     );
   }
@@ -126,13 +129,15 @@ function SummaryBody({ summary }: { summary: Record<string, any> }) {
   const risks = summaryList(summary.risks);
   return (
     <div className="summary-body">
-      <div className="summary-tldr">{summary.tl_dr || 'Нет краткого содержания.'}</div>
+      <Markdown text={summary.tl_dr || 'Нет краткого содержания.'} />
       {topics.length > 0 ? (
         <>
           <div className="summary-subtitle">Темы</div>
           <ul className="summary-list">
             {topics.map((topic, index) => (
-              <li key={index}>{String(topic)}</li>
+              <li key={index}>
+                <Markdown text={String(topic)} inline />
+              </li>
             ))}
           </ul>
         </>
@@ -143,7 +148,7 @@ function SummaryBody({ summary }: { summary: Record<string, any> }) {
           <ul className="summary-list">
             {decisions.map((decision, index) => (
               <li key={index}>
-                {String(decision?.formulation ?? decision)}
+                <Markdown text={String(decision?.formulation ?? decision)} inline />
                 {decision?.timecode ? (
                   <span className="segment-timer">[{String(decision.timecode)}]</span>
                 ) : null}
@@ -158,7 +163,7 @@ function SummaryBody({ summary }: { summary: Record<string, any> }) {
           <ul className="summary-list">
             {actionItems.map((item, index) => (
               <li key={index}>
-                {String(item?.formulation ?? item)}
+                <Markdown text={String(item?.formulation ?? item)} inline />
                 {item?.owner ? (
                   <span className="summary-owner">({String(item.owner)})</span>
                 ) : null}
@@ -175,7 +180,9 @@ function SummaryBody({ summary }: { summary: Record<string, any> }) {
           <div className="summary-subtitle">Риски</div>
           <ul className="summary-list">
             {risks.map((risk, index) => (
-              <li key={index}>{String(risk)}</li>
+              <li key={index}>
+                <Markdown text={String(risk)} inline />
+              </li>
             ))}
           </ul>
         </>
@@ -1068,6 +1075,20 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
       return;
     }
     try {
+      // Саммари копируем свёрстанным: HTML берём из отрендеренного блока,
+      // рядом кладём исходный текст (вставка в письмо сохраняет вид).
+      const body =
+        view === 'summary' ? document.querySelector('.summary-body') : null;
+      if (body instanceof HTMLElement && typeof ClipboardItem === 'function') {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/html': new Blob([summaryEmailHtml(body)], { type: 'text/html' }),
+            'text/plain': new Blob([viewText], { type: 'text/plain' }),
+          }),
+        ]);
+        setNotice('Саммари скопировано с форматированием — можно вставить в письмо.');
+        return;
+      }
       await navigator.clipboard.writeText(viewText);
       setNotice('Текст скопирован в буфер обмена.');
     } catch {
@@ -1455,8 +1476,8 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
           <Button
             size="small"
             icon={<CopyRegular />}
-            aria-label="Копировать текст"
-            title="Копировать текст"
+            aria-label={view === 'summary' ? 'Копировать саммари' : 'Копировать текст'}
+            title={view === 'summary' ? 'Копировать саммари' : 'Копировать текст'}
             disabled={viewText === ''}
             onClick={() => {
               void handleCopy();
@@ -1608,6 +1629,12 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
           ) : null}
           {view === 'summary' && job.summary !== null ? (
             <SummaryBody summary={job.summary} />
+          ) : view === 'summary' ? (
+            // Задачи без структурированного JSON: summary_text — это markdown
+            // (format_summary или свободный ответ модели), показываем оформленным.
+            <div className="summary-body">
+              <Markdown text={viewText} />
+            </div>
           ) : reviewMode && view === 'diarization' ? (
             <div className="review-pane">
               {audioUrl !== null ? (
