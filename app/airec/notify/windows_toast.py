@@ -53,14 +53,18 @@ def _toast_xml(job_id: str, filename: str, *, error: bool = False) -> str:
 
 
 def _queued_toast_xml(filenames: list[str], count: int | None = None) -> str:
-    """Toast shown when files from Explorer are accepted by the queue."""
+    """Toast shown when files from Explorer are accepted by the queue.
+
+    ``launch`` с ``activationType="protocol"``: клик по тосту открывает окно
+    приложения (``airec://open`` → ``activate_existing_window``).
+    """
     total = len(filenames) if count is None else count
     first = escape(filenames[0], {'"': "&quot;"}) if filenames else "файл"
     message = first if total <= 1 else f"{first} и ещё {total - 1}"
-    return f"""<toast>
+    return f"""<toast launch="airec://open" activationType="protocol">
   <visual>
     <binding template="ToastGeneric">
-      <text>Взят в работу</text>
+      <text>Новая задача</text>
       <text>{message}</text>
       <text placement="attribution">AI Recogniser</text>
     </binding>
@@ -114,7 +118,7 @@ def show_job_toast(job_id: str, filename: str, *, error: bool = False) -> bool:
 def show_queued_toast(
     filenames: list[str], count: int | None = None
 ) -> bool:
-    """Tell the user that Explorer files were accepted, without opening the app."""
+    """Files accepted: click opens the app window. Never raises."""
     return _show_toast_xml(
         _queued_toast_xml(filenames, count), "queued files"
     )

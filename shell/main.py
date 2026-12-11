@@ -157,6 +157,20 @@ def handle_protocol_uri(paths: AppPaths, uri: str) -> tuple[str | None, bool]:
     return None, False
 
 
+def job_needs_done_toast(
+    status: str, pipeline_active: bool, previous: tuple[str, bool] | None
+) -> bool:
+    """Тост о завершении задачи: done/error, автоконвейер докрутился.
+
+    ``previous`` — состояние задачи с прошлого опроса (статус, активен ли
+    автоконвейер); ``None`` — задача появилась и завершилась между двумя
+    опросами.  Повторный тост по уже отчитавшейся задаче не отправляется.
+    """
+    if status not in {"done", "error"} or pipeline_active:
+        return False
+    return previous is None or previous[0] not in {"done", "error"} or previous[1]
+
+
 class NavigationWatcher:
     """Poll the pending-navigation file and route the WebView to a job."""
 
@@ -240,20 +254,22 @@ class NotificationWatcher:
                 # The first successful poll is a baseline: jobs that already
                 # finished before the app started must not produce toasts.
                 # After that, an unseen job may complete between two polls, so
-                # a missing previous status is treated as "new and finished".
+                # a missing previous state is treated as "new and finished".
                 baseline = not self._initialised
                 for job in items:
                     job_id = str(job.get("id") or "")
                     status = str(job.get("status") or "")
                     if not job_id or not status:
                         continue
+                    # Тост уходит только когда весь автоконвейер (диаризация/
+                    # саммари, запущенные распознавателем) докрутился —
+                    # job_needs_done_toast объясняет условия.
+                    active = bool(job.get("pipeline_active"))
                     previous = self._known.get(job_id)
-                    self._known[job_id] = status
+                    self._known[job_id] = (status, active)
                     if baseline:
                         continue
-                    if status not in {"done", "error"}:
-                        continue
-                    if previous not in {None, "queued", "running"}:
+                    if not job_needs_done_toast(status, active, previous):
                         continue
                     if not self._notifications:
                         continue

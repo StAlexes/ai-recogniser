@@ -179,13 +179,15 @@ export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
     };
   }, [hasActive]);
 
+  // Список задач обновляется всегда: пока есть активные задачи — часто,
+  // в простое — реже.  Так задача, добавленная через контекстное меню
+  // Explorer, появляется в открытой очереди без действий пользователя.
   useEffect(() => {
-    if (!hasActive) {
-      return;
-    }
     const timer = window.setInterval(() => {
-      void refreshJobs();
-    }, 1200);
+      if (!document.hidden) {
+        void refreshJobs();
+      }
+    }, hasActive ? 1200 : 4000);
     return () => {
       window.clearInterval(timer);
     };

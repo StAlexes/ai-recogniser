@@ -54,7 +54,6 @@ from airec.asr.vad import DEFAULT_MIN_SILENCE_MS, DEFAULT_SPEECH_PAD_MS, DEFAULT
 from airec.core.config import Settings
 from airec.core.db import Database
 from airec.core.paths import AppPaths
-from airec.notify.notifier import notify_job_done, notify_job_error
 
 log = logging.getLogger(__name__)
 
@@ -172,6 +171,10 @@ class Job:
     # Переопределение группы гиперпараметров диаризации на задании ("": брать
     # глобальный профиль из настроек).
     diarize_profile: str = ""
+    # Автоконвейер (диаризация/саммари, очередь которых поставил распознаватель)
+    # ещё не докрутился: уведомление о завершении задачи уходит только после
+    # последнего этапа, а не сразу после распознавания.
+    pipeline_active: bool = False
 
     def __post_init__(self) -> None:
         """Keep stage data complete for jobs restored from older releases."""
@@ -1340,6 +1343,9 @@ class JobManager:
                             phase="Нет текста",
                             progress=0.0,
                         )
+                    # Автоконвейер продолжается — тост о завершении уйдёт
+                    # после последнего его этапа (см. pipeline_active).
+                    job.pipeline_active = auto_diarize or auto_summary
                     try:
                         self._persist(job)
                     except OSError:
@@ -1347,10 +1353,6 @@ class JobManager:
             if stale:
                 self._cleanup_source(work_dir)
                 return
-            try:
-                notify_job_done(job_id, job.filename)
-            except Exception:  # notifications never break the queue
-                log.exception("cannot send done notification for job %s", job_id)
             if auto_diarize:
                 try:
                     self._start_diarization(job_id, auto=True)
@@ -1359,6 +1361,8 @@ class JobManager:
                     self.fail_diarization(job_id, f"Диаризация: {exc}")
                     if auto_summary:
                         self._start_summary(job_id, auto=True)
+                    else:
+                        self._pipeline_finished(job_id)
             elif auto_summary:
                 self._start_summary(job_id, auto=True)
             if not settings.keep_extracted_audio:
@@ -1388,6 +1392,9 @@ class JobManager:
                     job.progress = 1.0
                     job.error = message
                     job.finished_at = utc_now()
+                    # Ошибка распознавания — конец задачи: уведомление уходит
+                    # сейчас, ждать автоконвейер нечего.
+                    job.pipeline_active = False
                     self._set_stage(
                         job,
                         "recognition",
@@ -1426,10 +1433,6 @@ class JobManager:
             if stale:
                 self._cleanup_source(work_dir)
                 return
-            try:
-                notify_job_error(job_id, job.filename, message)
-            except Exception:  # notifications never break the queue
-                log.exception("cannot send error notification for job %s", job_id)
             if not settings.keep_extracted_audio:
                 self._cleanup_source(work_dir)
 
@@ -2295,6 +2298,9 @@ class JobManager:
             self._maybe_auto_summary(job_id)
         except DiarizationCancelled:
             log.info("diarization stopped for job %s", job_id)
+            # Пользователь остановил этап вручную — конвейер закончен,
+            # уведомление о завершении больше не ждём.
+            self._pipeline_finished(job_id)
         except DiarizationError as exc:
             log.warning("diarization failed for job %s: %s", job_id, exc)
             self.fail_diarization(job_id, f"Диаризация: {exc}")
@@ -2324,26 +2330,51 @@ class JobManager:
             except OSError:
                 log.exception("cannot persist diarization error for %s", job_id)
 
+    def _pipeline_finished(self, job_id: str) -> None:
+        """Автоконвейер задачи закончен — разрешить уведомление о завершении.
+
+        Снимает ``pipeline_active``, на который смотрит shell-наблюдатель
+        уведомлений: тост уходит только когда ни один этап автоконвейера
+        (диаризация/саммари, запущенные распознавателем) не ждёт своей очереди.
+        """
+        with self._lock:
+            job = self._jobs.get(job_id) or self.get(job_id)
+            if job is not None:
+                job.pipeline_active = False
+
     def _maybe_auto_summary(self, job_id: str) -> None:
         settings = self._settings()
         with self._lock:
             job = self._jobs.get(job_id) or self.get(job_id)
             if job is None or job.status != "done" or not job.text.strip():
+                if job is not None:
+                    job.pipeline_active = False
                 return
             if not settings.summarize_enabled:
+                job.pipeline_active = False
                 return
             summary_stage = job.stages["summary"]
             if summary_stage["status"] in {STAGE_RUNNING, STAGE_DONE}:
+                job.pipeline_active = False
                 return
             # Only continue a summary that was explicitly queued by the
             # pipeline.  A stage stopped by the user or failed on its own must
             # not be restarted behind their back.
             if not str(summary_stage.get("phase", "")).startswith("Ожидает"):
+                job.pipeline_active = False
                 return
         try:
             self._start_summary(job_id, auto=True)
         except Exception:
             log.exception("cannot auto-start summary for %s", job_id)
+            self._pipeline_finished(job_id)
+            return
+        # Саммаризация могла не стартовать (например, движок саммари исчез
+        # из настроек, пока шёл конвейер) — тогда конвейер закончен.
+        with self._lock:
+            job = self._jobs.get(job_id) or self.get(job_id)
+            if job is not None and job.stages["summary"]["status"] != STAGE_RUNNING:
+                job.pipeline_active = False
 
     # ------------------------------------------------------------------ #
     # Summary stage
@@ -2472,6 +2503,9 @@ class JobManager:
             # Stage 3 result: the rendered summary text, also saved as
             # summary.md next to the transcript files.
             job.summary_text = format_summary(summary, title=job.filename)
+            # Последний этап автоконвейера отработал — уведомление о
+            # завершении задачи можно отправлять.
+            job.pipeline_active = False
             self._set_stage(
                 job,
                 "summary",
@@ -2501,6 +2535,7 @@ class JobManager:
             phase=error[:200] or "Ошибка",
             progress=1.0,
         )
+        self._pipeline_finished(job_id)
 
     def shutdown(self) -> None:
         self._summary_executor.shutdown(wait=False, cancel_futures=True)

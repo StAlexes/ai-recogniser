@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from shell.main import handle_protocol_uri, take_navigation
+from shell.main import handle_protocol_uri, job_needs_done_toast, take_navigation
 
 from airec.core.paths import AppPaths
 from airec.integrations.windows import _command
@@ -57,3 +57,19 @@ def test_folder_protocol_opens_existing_folder(
     assert handled is True
     assert opened == [paths.results / "abc-123"]
     assert take_navigation(paths) is None
+
+
+def test_done_toast_waits_for_pipeline() -> None:
+    """Тост о завершении ждёт конца автоконвейера и не повторяется."""
+    # Распознавание закончилось, диаризация/саммари ещё в очереди — тишина.
+    assert job_needs_done_toast("done", True, None) is False
+    assert job_needs_done_toast("done", True, ("running", False)) is False
+    # Конвейер докрутился — тост.
+    assert job_needs_done_toast("done", False, ("done", True)) is True
+    assert job_needs_done_toast("done", False, None) is True
+    assert job_needs_done_toast("done", False, ("queued", False)) is True
+    # Ошибка распознавания — тост сразу (конвейера не будет).
+    assert job_needs_done_toast("error", False, ("running", False)) is True
+    # Уже отчитались — повторов нет.
+    assert job_needs_done_toast("done", False, ("done", False)) is False
+    assert job_needs_done_toast("error", False, ("error", False)) is False

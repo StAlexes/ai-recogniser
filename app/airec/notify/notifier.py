@@ -5,7 +5,9 @@
   который показывает нативный toast Windows 10/11.
 - Иначе — fallback на запись в лог и (опционально) MessageBox.
 
-Используется ядром при завершении задач, ошибках и важных событиях.
+Завершение задач и ошибки ядро не оповещает сам: за этим следит
+``NotificationWatcher`` в shell — он знает, когда докрутился весь
+автоконвейер (диаризация/саммари), и показывает кликабельный тост.
 """
 
 from __future__ import annotations
@@ -40,13 +42,3 @@ def notify(title: str, message: str) -> None:
         except Exception:  # pystray может быть недоступен на старых системах
             log.exception("не удалось показать toast через трей")
     log.info("уведомление: %s — %s", title, message)
-
-
-def notify_job_done(job_id: str, filename: str) -> None:
-    """Уведомление о завершённой задаче."""
-    notify("Распознавание завершено", f"Готово: {filename}")
-
-
-def notify_job_error(job_id: str, filename: str, error: str) -> None:
-    """Уведомление об ошибке задачи."""
-    notify("Ошибка распознавания", f"Не удалось распознать {filename}: {error}")

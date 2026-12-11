@@ -875,6 +875,60 @@ def test_auto_diarization_runs_before_summary(
     manager.shutdown()
 
 
+def test_pipeline_active_until_last_auto_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Флаг автоконвейера живёт до конца последнего этапа (тост ждёт его)."""
+    seen: dict[str, bool] = {}
+
+    def fake_diarize(source: Path, segments: list[dict[str, object]], **kwargs: object):
+        # Распознавание уже закончилось, диаризация ещё идёт: конвейер активен.
+        job = manager.get(source.parent.name)
+        assert job is not None
+        seen["during_diarization"] = job.pipeline_active
+        return segments
+
+    def summary_runner(
+        job_id: str, progress: Callable[[float, str], None]
+    ) -> dict[str, object]:
+        job = manager.get(job_id)
+        assert job is not None
+        seen["during_summary"] = job.pipeline_active
+        return {"tl_dr": "Готово."}
+
+    monkeypatch.setattr("airec.asr.manager.diarize_transcription", fake_diarize)
+    settings = Settings(diarize_enabled=True, summarize_enabled=True)
+    manager = JobManager(
+        paths_for(tmp_path),
+        lambda: settings,
+        transcriber=fake_transcriber,
+        summary_runner=summary_runner,
+    )
+    upload = tmp_path / "meeting.wav"
+    upload.write_bytes(b"RIFF....WAVEfmt ")
+
+    job = manager.submit(upload, "meeting.wav", "gigaam-v3-e2e-ctc")
+    finished = wait_stage(manager, job.id, "summary", {"done", "error"})
+    assert finished.stages["summary"]["status"] == "done"
+    assert seen == {"during_diarization": True, "during_summary": True}
+    assert finished.pipeline_active is False
+    manager.shutdown()
+
+
+def test_pipeline_inactive_without_auto_stages(tmp_path: Path) -> None:
+    """Без диаризации и саммари тост о завершении уходит сразу."""
+    paths = paths_for(tmp_path)
+    manager = JobManager(paths, lambda: Settings(), transcriber=fake_transcriber)
+    upload = tmp_path / "note.wav"
+    upload.write_bytes(b"RIFF....WAVEfmt ")
+
+    job = manager.submit(upload, "note.wav", "gigaam-v3-e2e-ctc")
+    finished = wait_stage(manager, job.id, "recognition", {"done", "error"})
+    assert finished.status == "done"
+    assert finished.pipeline_active is False
+    manager.shutdown()
+
+
 def test_recognition_stage_restart_keeps_job_id(tmp_path: Path) -> None:
     paths = paths_for(tmp_path)
     manager = JobManager(paths, lambda: Settings(), transcriber=fake_transcriber)
