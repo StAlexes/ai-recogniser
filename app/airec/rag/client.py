@@ -40,20 +40,20 @@ def normalize_base_url(value: str) -> str:
     """Return a normalized base URL or raise ``RagError`` for invalid input."""
     url = value.strip().rstrip("/")
     if not url:
-        raise RagError("Адрес RAG не задан в настройках.", status_code=400)
+        raise RagError("Адрес базы знаний не задан в настройках.", status_code=400)
     try:
         parsed = urlsplit(url)
     except ValueError as exc:
-        raise RagError("Некорректный адрес RAG.", status_code=400) from exc
+        raise RagError("Некорректный адрес базы знаний.", status_code=400) from exc
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise RagError(
-            "Адрес RAG должен начинаться с http:// или https://.",
+            "Адрес базы знаний должен начинаться с http:// или https://.",
             status_code=400,
         )
     if parsed.username or parsed.password:
-        raise RagError("Адрес RAG не должен содержать логин или пароль.", status_code=400)
+        raise RagError("Адрес базы знаний не должен содержать логин или пароль.", status_code=400)
     if parsed.query or parsed.fragment:
-        raise RagError("Адрес RAG не должен содержать query или fragment.", status_code=400)
+        raise RagError("Адрес базы знаний не должен содержать лишних параметров.", status_code=400)
     return url
 
 
@@ -109,28 +109,28 @@ class RagKbClient:
                 )
         except httpx.TimeoutException as exc:
             raise RagError(
-                f"RAG не ответил за {int(timeout_s)} с. "
-                "Проверьте, что ragkb и Ollama запущены.",
+                f"База знаний не ответила за {int(timeout_s)} с. "
+                "Проверьте, что она запущена.",
                 status_code=504,
             ) from exc
         except httpx.RequestError as exc:
             raise RagError(
-                f"RAG недоступен по адресу {self.base_url}. "
-                "Запустите ragkb или проверьте адрес в настройках.",
+                f"База знаний недоступна по адресу {self.base_url}. "
+                "Запустите сервис или проверьте адрес в настройках.",
                 status_code=502,
             ) from exc
 
         if response.status_code >= 400:
             detail = _error_detail(response)
-            message = detail or f"RAG вернул HTTP {response.status_code}."
+            message = detail or f"База знаний вернула ошибку (код {response.status_code})."
             raise RagError(message, status_code=502)
 
         try:
             payload = response.json()
         except ValueError as exc:
-            raise RagError("RAG вернул некорректный JSON.", status_code=502) from exc
+            raise RagError("База знаний вернула некорректный ответ.", status_code=502) from exc
         if not isinstance(payload, dict):
-            raise RagError("RAG вернул неожиданный формат ответа.", status_code=502)
+            raise RagError("База знаний вернула неожиданный формат ответа.", status_code=502)
         return payload
 
     def status(self) -> dict[str, Any]:
@@ -177,7 +177,7 @@ class RagKbClient:
         )
         results = payload.get("results")
         if not isinstance(results, list):
-            raise RagError("RAG вернул ответ без списка результатов.", status_code=502)
+            raise RagError("База знаний не вернула список результатов.", status_code=502)
         return {
             "query": clean_query,
             "results": [self._clean_source(item) for item in results if isinstance(item, dict)],
@@ -195,7 +195,7 @@ class RagKbClient:
         )
         answer = payload.get("answer")
         if not isinstance(answer, str):
-            raise RagError("RAG вернул ответ без текста.", status_code=502)
+            raise RagError("База знаний не вернула текст ответа.", status_code=502)
         sources = payload.get("sources")
         return {
             "question": clean_question,
@@ -239,5 +239,5 @@ def disabled_status(settings: Settings) -> dict[str, Any]:
         "chunks": None,
         "indexing": None,
         "gen_model": None,
-        "error": "Интеграция с RAG выключена в настройках.",
+        "error": "База знаний выключена в настройках.",
     }

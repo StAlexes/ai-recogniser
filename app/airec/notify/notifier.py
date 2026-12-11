@@ -44,9 +44,9 @@ def notify(title: str, message: str) -> None:
 
 def notify_job_done(job_id: str, filename: str) -> None:
     """Уведомление о завершённой задаче."""
-    notify("Готово", f"Распознавание завершено: {filename}")
+    notify("Распознавание завершено", f"Готово: {filename}")
 
 
 def notify_job_error(job_id: str, filename: str, error: str) -> None:
     """Уведомление об ошибке задачи."""
-    notify("Ошибка", f"Не удалось распознать {filename}: {error}")
+    notify("Ошибка распознавания", f"Не удалось распознать {filename}: {error}")

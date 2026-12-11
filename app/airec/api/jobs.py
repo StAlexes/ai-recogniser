@@ -315,7 +315,8 @@ def cancel_job(request: Request, job_id: str) -> dict[str, object]:
     try:
         manager.cancel(job_id)
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        # str(KeyError) оборачивает сообщение в кавычки — берём args[0].
+        raise HTTPException(status_code=404, detail=str(exc.args[0] if exc.args else exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     job = manager.get(job_id)
@@ -329,7 +330,8 @@ def retry_job(request: Request, job_id: str) -> dict[str, object]:
     try:
         new_job = manager.retry(job_id)
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        # str(KeyError) оборачивает сообщение в кавычки — берём args[0].
+        raise HTTPException(status_code=404, detail=str(exc.args[0] if exc.args else exc)) from exc
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return new_job.detail()
@@ -361,7 +363,8 @@ def stage_action(
                 detail="Неизвестное действие. Доступно: start, stop, restart.",
             )
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        # str(KeyError) оборачивает сообщение в кавычки — берём args[0].
+        raise HTTPException(status_code=404, detail=str(exc.args[0] if exc.args else exc)) from exc
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return job.detail()
@@ -374,7 +377,8 @@ def start_job(request: Request, job_id: str) -> dict[str, object]:
     try:
         job = manager.start(job_id)
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        # str(KeyError) оборачивает сообщение в кавычки — берём args[0].
+        raise HTTPException(status_code=404, detail=str(exc.args[0] if exc.args else exc)) from exc
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return job.detail()
@@ -393,7 +397,8 @@ def set_diarize_profile(
     try:
         job = manager.set_diarize_profile(job_id, body.diarize_profile)
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        # str(KeyError) оборачивает сообщение в кавычки — берём args[0].
+        raise HTTPException(status_code=404, detail=str(exc.args[0] if exc.args else exc)) from exc
     return job.detail()
 
 
@@ -408,7 +413,7 @@ def reveal_job_folder(request: Request, job_id: str) -> dict[str, object]:
         if os.name == "nt":
             os.startfile(str(directory))  # type: ignore[attr-defined]
         else:
-            raise OSError("открытие папки поддерживается только в Windows")
+            raise OSError("Папку можно открыть только в Windows")
     except OSError as exc:
         raise HTTPException(
             status_code=500, detail=f"Не удалось открыть папку: {exc}"
@@ -437,7 +442,7 @@ def reveal_job_source(request: Request, job_id: str) -> dict[str, object]:
         )
     if os.name != "nt":
         raise HTTPException(
-            status_code=500, detail="открытие файла поддерживается только в Windows"
+            status_code=500, detail="Файл можно открыть только в Windows"
         )
     try:
         subprocess.Popen(["explorer", "/select,", str(candidate)])

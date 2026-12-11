@@ -169,16 +169,16 @@ def _summarize_text(
     kind = settings.llm_provider
     if kind == "llamacpp-local" and not _resolve_llm_model(app, settings):
         raise LLMError(
-            "GGUF-модель для саммари не найдена. Скачайте модель в менеджере "
-            "моделей и выберите её в настройках."
+            "Модель для саммари не скачана. Откройте менеджер моделей, "
+            "скачайте модель и выберите её в настройках."
         )
     if kind in {"external", "ollama"}:
         model = (settings.llm_model or "").strip()
         if model in {"", "auto"}:
             raise LLMError(
-                "Для внешнего провайдера укажите модель в настройках — id с "
-                "сервера (например bonsai-2.5:27b-mtp). Кнопка «Проверить» "
-                "покажет доступные модели."
+                "Для внешнего сервера укажите модель в настройках — имя из "
+                "списка сервера (например bonsai-2.5:27b-mtp). Кнопка "
+                "«Проверить» покажет доступные модели."
             )
     _warn_provider_model_mismatch(settings)
     provider = _provider(app, settings)

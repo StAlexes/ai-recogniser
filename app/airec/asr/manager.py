@@ -351,8 +351,9 @@ class JobManager:
                 except Exception as exc:
                     log.exception("cannot install ffmpeg runtime")
                     raise AudioError(
-                        f"Не удалось скачать FFmpeg для чтения mp3/mp4/flac/ogg: {exc}. "
-                        "Проверьте подключение к сети или положите ffmpeg.exe в папку bin."
+                        f"Не удалось скачать ffmpeg для чтения mp3 и видео: {exc}. "
+                        "Проверьте подключение к сети или положите ffmpeg.exe в папку bin "
+                        "рядом с программой."
                     ) from exc
             self._ffmpeg = str(found)
             return self._ffmpeg
@@ -951,7 +952,7 @@ class JobManager:
         with self._lock:
             job = self._jobs.get(job_id) or self.get(job_id)
             if job is None:
-                raise KeyError(f"Job {job_id} not found.")
+                raise KeyError("Задача не найдена.")
             if job.status != "queued":
                 raise ValueError(
                     f"Запустить можно только задачу в очереди (статус '{job.status}')."
@@ -1041,7 +1042,7 @@ class JobManager:
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None:
-                raise KeyError(f"Job {job_id} not found.")
+                raise KeyError("Задача не найдена.")
             if job.status not in ACTIVE_STATUSES:
                 raise ValueError(
                     f"Нельзя отменить задачу со статусом '{job.status}'."
@@ -1108,7 +1109,7 @@ class JobManager:
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None:
-                raise KeyError(f"Job {job_id} not found.")
+                raise KeyError("Задача не найдена.")
             if job.status not in {"error", "cancelled"}:
                 raise ValueError(
                     f"Повтор доступен только для задач со статусом 'error' или "
@@ -1305,8 +1306,8 @@ class JobManager:
                                 "summary",
                                 status=STAGE_ERROR,
                                 phase=(
-                                    "LLM не настроен: установите llama-server и "
-                                    "GGUF-модель или выберите провайдера в настройках."
+                                    "Саммари не настроено. Выберите провайдера и "
+                                    "модель в настройках саммари."
                                 ),
                                 progress=1.0,
                             )
@@ -1498,10 +1499,10 @@ class JobManager:
         with self._lock:
             job = self._jobs.get(job_id) or self.get(job_id)
             if job is None:
-                raise FileNotFoundError(f"Job {job_id} not found.")
+                raise FileNotFoundError("Задача не найдена.")
             if job.status != "done":
                 raise JobNotFinished(
-                    f"Job {job_id} is not finished (status={job.status})."
+                    "Задача ещё не завершена."
                 )
             return job
 
@@ -1766,9 +1767,9 @@ class JobManager:
             position = correction.get("index")
             correct = str(correction.get("correct", "")).strip()
             if not isinstance(position, int) or position < 0 or position >= len(fragments):
-                raise ValueError(f"Неизвестный номер фрагмента: {position!r}")
+                raise ValueError(f"Неизвестный номер отрывка: {position!r}")
             if position in seen:
-                raise ValueError(f"Фрагмент {position} указан дважды.")
+                raise ValueError(f"Отрывок {position} указан дважды.")
             seen.add(position)
             if not correct:
                 raise ValueError("Не указан правильный спикер.")
@@ -1900,7 +1901,7 @@ class JobManager:
         with self._lock:
             job = self._jobs.get(job_id) or self.get(job_id)
             if job is None:
-                raise KeyError(f"Job {job_id} not found.")
+                raise KeyError("Задача не найдена.")
             job.diarize_profile = (profile or "").strip()
             try:
                 self._persist(job)
@@ -1921,7 +1922,7 @@ class JobManager:
         with self._lock:
             job = self._jobs.get(job_id) or self.get(job_id)
             if job is None:
-                raise KeyError(f"Job {job_id} not found.")
+                raise KeyError("Задача не найдена.")
             if diarize_profile is not None and stage == "diarization":
                 job.diarize_profile = diarize_profile
             if stage == "recognition":
@@ -1946,7 +1947,7 @@ class JobManager:
             with self._lock:
                 job = self._jobs.get(job_id)
                 if job is None:
-                    raise KeyError(f"Job {job_id} not found.")
+                    raise KeyError("Задача не найдена.")
                 if job.status not in ACTIVE_STATUSES:
                     raise ValueError("Распознавание сейчас не выполняется.")
             self.cancel(job_id)
@@ -1955,7 +1956,7 @@ class JobManager:
         with self._lock:
             job = self._jobs.get(job_id) or self.get(job_id)
             if job is None:
-                raise KeyError(f"Job {job_id} not found.")
+                raise KeyError("Задача не найдена.")
             status = str(job.stages[stage].get("status", ""))
             if status not in {STAGE_RUNNING, STAGE_PENDING}:
                 raise ValueError("Этот этап сейчас не выполняется.")
@@ -1993,7 +1994,7 @@ class JobManager:
         with self._lock:
             job = self._jobs.get(job_id) or self.get(job_id)
             if job is None:
-                raise KeyError(f"Job {job_id} not found.")
+                raise KeyError("Задача не найдена.")
             if diarize_profile is not None and stage == "diarization":
                 job.diarize_profile = diarize_profile
             self._stop_stage_worker(job_id, stage)
@@ -2038,7 +2039,7 @@ class JobManager:
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None:
-                raise KeyError(f"Job {job_id} not found.")
+                raise KeyError("Задача не найдена.")
             source = self._source_for_job(job)
             self._stop_stage_worker(job_id, "recognition")
             self._stop_stage_worker(job_id, "diarization")
@@ -2118,7 +2119,7 @@ class JobManager:
         with self._lock:
             job = self._jobs.get(job_id) or self.get(job_id)
             if job is None:
-                raise KeyError(f"Job {job_id} not found.")
+                raise KeyError("Задача не найдена.")
             if job.status != "done":
                 raise ValueError("Диаризация доступна только после распознавания.")
             if not job.segments:
@@ -2260,7 +2261,7 @@ class JobManager:
                         "diarization",
                         status=STAGE_DONE if speakers else STAGE_SKIPPED,
                         phase=(
-                            f"Спикеров: {len(speakers)}"
+                            f"Найдено спикеров: {len(speakers)}"
                             if speakers
                             else "Спикеры не найдены"
                         ),
@@ -2351,7 +2352,7 @@ class JobManager:
         with self._lock:
             job = self._jobs.get(job_id) or self.get(job_id)
             if job is None:
-                raise KeyError(f"Job {job_id} not found.")
+                raise KeyError("Задача не найдена.")
             if job.status != "done":
                 raise ValueError("Саммаризация доступна только после распознавания.")
             if not job.text.strip():
@@ -2366,8 +2367,8 @@ class JobManager:
                     "summary",
                     status=STAGE_ERROR,
                     phase=(
-                        "LLM не настроен: установите llama-server и GGUF-модель "
-                        "или выберите провайдера в настройках."
+                        "Саммари не настроено. Выберите провайдера и модель "
+                        "в настройках саммари."
                     ),
                     progress=1.0,
                 )

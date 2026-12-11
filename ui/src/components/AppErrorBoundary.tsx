@@ -46,7 +46,7 @@ export class AppErrorBoundary extends Component<
                 window.location.reload();
               }}
             >
-              Перезагрузить
+              Перезапустить окно
             </Button>
           }
         />

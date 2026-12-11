@@ -199,8 +199,8 @@ def install_runtime_zip(
                     shutil.copyfileobj(source, out)
         if not any((staging / name).is_file() for name in EXECUTABLE_NAMES):
             raise RuntimeInstallError(
-                "В архиве llama.cpp не найден llama-server.exe. "
-                "Скачайте официальный Windows CPU-архив."
+                "В архиве llama.cpp нет llama-server.exe — архив неполный. "
+                "Повторите скачивание."
             )
         shutil.rmtree(target, ignore_errors=True)
         os.replace(staging, target)
@@ -241,7 +241,7 @@ def _download(
                 with http.stream("GET", url, headers=headers) as response:
                     if response.status_code not in {200, 206}:
                         raise RuntimeInstallError(
-                            f"Не удалось скачать llama-server: HTTP {response.status_code}"
+                            f"Не удалось скачать llama-server (код {response.status_code})."
                         )
                     if response.status_code == 200 and existing:
                         existing = 0
@@ -300,7 +300,7 @@ def ensure_runtime(
     entry = _runtime_entry(device=device)
     if device == "vulkan" and not entry.get("url"):
         raise RuntimeInstallError(
-            "Vulkan-сборка llama.cpp недоступна в манифесте моделей."
+            "Модуль для видеокарты недоступен в каталоге моделей."
         )
     url = str(entry.get("url") or DEFAULT_URL)
     expected_sha = str(entry.get("sha256") or DEFAULT_SHA256).upper()
@@ -325,21 +325,19 @@ def ensure_runtime(
             skip_download = True
     if not skip_download:
         _download(url, partial, progress=progress, client=client)
-    notify(0.86, "Проверка размера llama-server")
+    notify(0.86, "Проверка llama-server")
     if expected_size and partial.stat().st_size != expected_size:
         partial.unlink(missing_ok=True)
         raise RuntimeInstallError(
-            "Размер скачанного llama-server не совпадает с ожидаемым. "
-            "Повторите скачивание."
+            "llama-server скачался не полностью. Повторите скачивание."
         )
     if expected_sha:
-        notify(0.9, "Проверка контрольной суммы llama-server")
+        notify(0.9, "Проверка llama-server")
         actual = _sha256(partial)
         if actual.upper() != expected_sha:
             partial.unlink(missing_ok=True)
             raise RuntimeInstallError(
-                "Контрольная сумма llama-server не совпадает. "
-                "Скачайте runtime заново."
+                "llama-server повреждён при скачивании. Повторите скачивание."
             )
     notify(0.94, "Установка llama-server")
     found = install_runtime_zip(partial, paths, device=device)

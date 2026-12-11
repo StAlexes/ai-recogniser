@@ -87,14 +87,13 @@ def _load_model(
             import onnxruntime as ort
         except ImportError as exc:
             raise AsrError(
-                "Компоненты распознавания не установлены. "
-                "Установите extras «asr» или пересоберите приложение."
+                "Компоненты распознавания не установлены. Переустановите приложение."
             ) from exc
 
         available = ort.get_available_providers()
         if "CPUExecutionProvider" not in available:
             raise AsrError(
-                "ONNX Runtime не предоставляет CPUExecutionProvider: "
+                "Не удалось запустить модуль распознавания: "
                 f"{', '.join(available) or 'нет провайдеров'}."
             )
 
@@ -347,7 +346,7 @@ def transcribe(
                 repo_id, model_path = _resolve_diarization(
                     diarize_model, diarize_model_path, models_dir
                 )
-                stage_notify("diarization", 0.3, "Эмбеддинги спикеров")
+                stage_notify("diarization", 0.3, "Сравнение голосов")
                 diarized = diarize_segments(
                     segment_dicts,
                     audio,

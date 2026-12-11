@@ -386,7 +386,6 @@ export function FirstRunWizard({ onAuthError, onClose }: FirstRunWizardProps) {
             appearance="subtle"
             size="small"
             icon={<DismissRegular />}
-            aria-label="Пропустить настройку"
             onClick={finish}
           >
             Пропустить всё
@@ -419,8 +418,8 @@ export function FirstRunWizard({ onAuthError, onClose }: FirstRunWizardProps) {
               саммари локальной или внешней нейросетью.
             </p>
             <p className="wizard-hint">
-              Всё работает локально на этом компьютере. Сейчас скачаем то, что нужно
-              именно вам: шаги 2–4 необязательны, пропустить можно в любой момент.
+              Всё работает локально на этом компьютере. Мастер поможет скачать то, что
+              нужно: шаги 2–4 необязательны, пропустить можно в любой момент.
             </p>
             <div className="wizard-actions">
               <Button appearance="primary" icon={<ArrowRightRegular />} onClick={() => setStep(1)}>
@@ -435,7 +434,7 @@ export function FirstRunWizard({ onAuthError, onClose }: FirstRunWizardProps) {
             <p>
               Модель распознавания — главный компонент: без неё файлы не
               расшифровываются. Выбрана <strong>{settings?.asr_model ?? '…'}</strong>,
-              поменять можно позже в настройках.
+              изменить можно позже в настройках.
             </p>
             {renderModelRow(asrModel)}
             <div className="wizard-actions">
@@ -470,8 +469,8 @@ export function FirstRunWizard({ onAuthError, onClose }: FirstRunWizardProps) {
         {step === 3 ? (
           <div className="wizard-body">
             <p>
-              Саммаризация сжимает расшифровку в резюме. Настройте сейчас или
-              пропустите — включить можно в любой момент.
+              Саммаризация составляет краткое содержание расшифровки. Настройте сейчас
+              или пропустите — включить можно в любой момент.
             </p>
 
             <div className="wizard-llm-options">
@@ -480,21 +479,21 @@ export function FirstRunWizard({ onAuthError, onClose }: FirstRunWizardProps) {
                 <p>Саммари останется выключенным.</p>
               </div>
               <div className="wizard-llm-option">
-                <h3>Внешний сервер (vLLM / Ollama)</h3>
+                <h3>Внешний сервер</h3>
                 <p>
-                  OpenAI-совместимый сервер в вашей сети (например, домашняя машина
-                  через TailScale: http://100.x.y.z:8000).
+                  Сервер с языковой моделью в вашей сети — например, Ollama на другом
+                  компьютере. Адрес вида http://192.168.1.10:8000.
                 </p>
                 <div className="wizard-llm-fields">
                   <Input
                     aria-label="Адрес внешнего сервера"
-                    placeholder="http://100.x.y.z:8000"
+                    placeholder="http://192.168.1.10:8000"
                     value={baseUrl}
                     onChange={(_event, data) => setBaseUrl(data.value)}
                   />
                   <Input
-                    aria-label="API-ключ (если требуется)"
-                    placeholder="API-ключ (если требуется)"
+                    aria-label="Ключ доступа (если требуется)"
+                    placeholder="Ключ доступа (если требуется)"
                     value={apiKey}
                     onChange={(_event, data) => setApiKey(data.value)}
                   />
@@ -542,9 +541,9 @@ export function FirstRunWizard({ onAuthError, onClose }: FirstRunWizardProps) {
                 ) : null}
               </div>
               <div className="wizard-llm-option">
-                <h3>Локально (llama.cpp)</h3>
+                <h3>На этом компьютере (llama.cpp)</h3>
                 <p>
-                  Скачает среду llama-server и компактную модель (≈3 ГБ) — саммари
+                  Скачает программу для саммари и компактную модель (≈3 ГБ) — саммари
                   считается на этом компьютере без интернета.
                 </p>
                 <Button
@@ -553,7 +552,7 @@ export function FirstRunWizard({ onAuthError, onClose }: FirstRunWizardProps) {
                   icon={llmQueueLen > 0 ? <Spinner size="tiny" /> : <ArrowDownloadRegular />}
                   onClick={downloadLocalLlm}
                 >
-                  {llmQueueLen > 0 ? `Скачивание (${llmQueueLen})…` : 'Скачать среду и модель'}
+                  {llmQueueLen > 0 ? `Скачивание (${llmQueueLen})…` : 'Скачать программу и модель'}
                 </Button>
                 {llmQueueLen > 0 ? renderModelRow(byId.get(llmQueue.current[0] ?? '')) : null}
                 {llmQueueLen === 0 && settings?.summarize_enabled && settings.llm_provider === 'llamacpp-local' ? (
@@ -576,8 +575,8 @@ export function FirstRunWizard({ onAuthError, onClose }: FirstRunWizardProps) {
           <div className="wizard-body">
             <p>Всё готово! Добавьте первый файл — например mp3 или mp4 — в очередь.</p>
             <p className="wizard-hint">
-              ffmpeg (~81 МБ) скачается автоматически при первой не-WAV записи.
-              Диаризация включается в настройках; саммари — там же.
+              Небольшая программа для чтения mp3 и видео (~81 МБ) скачается автоматически
+              при первой записи. Диаризацию и саммари можно включить в настройках.
             </p>
             <div className="wizard-actions">
               <Button appearance="primary" onClick={finish}>

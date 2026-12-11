@@ -35,7 +35,7 @@ function describeError(reason: unknown): string {
   if (reason instanceof ApiError) {
     return reason.message;
   }
-  return 'Не удалось получить ответ от RAG.';
+  return 'Не удалось получить ответ от базы знаний.';
 }
 
 function formatNumber(value: number | null): string {
@@ -79,7 +79,7 @@ function SourceCard({ source }: { source: RagSource }) {
         </span>
         {score !== '' ? (
           <Badge appearance="tint" color="informative" size="small">
-            score {score}
+            совпадение {score}
           </Badge>
         ) : null}
       </div>
@@ -178,7 +178,7 @@ export function KnowledgePage({ onAuthError }: KnowledgePageProps) {
     <>
       <PageHeader
         title="База знаний"
-        subtitle="Поиск по локальному ragkb и ответы со ссылками на источники"
+        subtitle="Поиск по локальной базе знаний и ответы со ссылками на источники"
         badge={
           <Badge appearance="tint" color={statusColor(status)}>
             {statusLoading ? 'Проверка…' : statusLabel(status)}
@@ -203,18 +203,18 @@ export function KnowledgePage({ onAuthError }: KnowledgePageProps) {
         </span>
         <div className="kb-hero-body">
           <h2 id="kb-hero-title" className="kb-hero-title">
-            Подключение к ragkb
+            Подключение к базе знаний
           </h2>
           <p className="kb-hero-text">
-            Приложение использует уже работающий локальный RAG-сервис: индекс, эмбеддинги и LLM
-            остаются в ragkb. Ничего не копируется и не отправляется в облако.
+            Приложение подключается к уже работающему локальному сервису базы знаний — все
+            документы и модели остаются в нём. Ничего не копируется и не отправляется в облако.
           </p>
           <div className="kb-status-grid">
             <span>
               Адрес: <code>{status?.configured_url ?? '—'}</code>
             </span>
             <span>
-              Чанков: <strong>{formatNumber(status?.chunks ?? null)}</strong>
+              Фрагментов документов: <strong>{formatNumber(status?.chunks ?? null)}</strong>
             </span>
             <span>
               Модель ответов: <strong>{status?.gen_model ?? '—'}</strong>
@@ -227,7 +227,7 @@ export function KnowledgePage({ onAuthError }: KnowledgePageProps) {
             <p className="kb-hero-note kb-status-error">{status.error}</p>
           ) : null}
           {status?.indexing === true ? (
-            <p className="kb-hero-note">ragkb сейчас индексирует документы; поиск может быть медленнее.</p>
+            <p className="kb-hero-note">База знаний сейчас индексирует документы; поиск может быть медленнее.</p>
           ) : null}
         </div>
       </section>
@@ -254,7 +254,7 @@ export function KnowledgePage({ onAuthError }: KnowledgePageProps) {
         <Input
           className="rag-search-input"
           value={query}
-          placeholder="Например: как настроить SSL в T-FLEX DOCs?"
+          placeholder="Например: как настроить резервное копирование?"
           aria-label="Запрос к базе знаний"
           contentBefore={<SearchRegular />}
           disabled={disabled || busy}
@@ -269,7 +269,7 @@ export function KnowledgePage({ onAuthError }: KnowledgePageProps) {
             icon={searching ? <Spinner size="tiny" /> : <SearchRegular />}
             disabled={disabled || busy || query.trim() === ''}
           >
-            {searching ? 'Ищу…' : 'Найти'}
+            {searching ? 'Идёт поиск…' : 'Найти'}
           </Button>
           <Button
             type="button"
@@ -279,7 +279,7 @@ export function KnowledgePage({ onAuthError }: KnowledgePageProps) {
               void runAsk();
             }}
           >
-            {asking ? 'Думаю…' : 'Спросить RAG'}
+            {asking ? 'Составляется ответ…' : 'Спросить базу знаний'}
           </Button>
         </div>
       </form>
@@ -318,10 +318,10 @@ export function KnowledgePage({ onAuthError }: KnowledgePageProps) {
           <span className="feature-icon" aria-hidden="true">
             <DatabaseRegular fontSize={20} />
           </span>
-          <h3 className="feature-title">Индекс снаружи</h3>
+          <h3 className="feature-title">База знаний живёт отдельно</h3>
           <p className="feature-text">
-            ragkb хранит чанки и эмбеддинги в своём каталоге. Приложение подключается к готовому
-            сервису по HTTP и не дублирует индекс.
+            Все документы и модели хранятся в каталоге базы знаний. Приложение подключается
+            к готовому сервису и не копирует данные себе.
           </p>
         </article>
 
@@ -331,8 +331,8 @@ export function KnowledgePage({ onAuthError }: KnowledgePageProps) {
           </span>
           <h3 className="feature-title">Поиск и источники</h3>
           <p className="feature-text">
-            Гибридный поиск ragkb возвращает фрагменты, breadcrumb и score. Ответ LLM строится
-            только по найденным источникам.
+            Поиск возвращает фрагменты документов с указанием раздела и оценкой совпадения.
+            Ответ составляется только по найденным источникам.
           </p>
         </article>
 
@@ -342,8 +342,8 @@ export function KnowledgePage({ onAuthError }: KnowledgePageProps) {
           </span>
           <h3 className="feature-title">Без облака</h3>
           <p className="feature-text">
-            По умолчанию адрес — <code>127.0.0.1</code>. Изменить его и выключить интеграцию можно в
-            настройках приложения.
+            По умолчанию адрес — <code>127.0.0.1</code>. Изменить его или выключить базу знаний
+            можно в настройках приложения.
           </p>
         </article>
       </div>

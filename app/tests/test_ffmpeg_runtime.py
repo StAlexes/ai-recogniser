@@ -340,7 +340,7 @@ def test_download_retries_then_falls_back_to_direct(
         attempts.append(trust_env)
         if len(attempts) < ffmpeg_runtime.DOWNLOAD_ATTEMPTS:
             raise ffmpeg_runtime.FfmpegInstallError(
-                "Таймаут соединения: handshake", retryable=True
+                "Не удалось соединиться с сервером: handshake", retryable=True
             )
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(payload)

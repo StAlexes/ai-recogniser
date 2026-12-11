@@ -205,7 +205,7 @@ export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
     uploadingRef.current = true;
     setUploading(true);
     setError(null);
-    setNotice(`Загрузка файлов: ${batch.length}…`);
+    setNotice(`Добавление файлов: ${batch.length}…`);
     const uploadedIds = new Set<string>();
     const jobIds: string[] = [];
     let firstError: string | null = null;
@@ -303,7 +303,7 @@ export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
       return;
     }
     setError(null);
-    setNotice(`Загрузка файлов: ${paths.length}…`);
+    setNotice(`Добавление файлов: ${paths.length}…`);
     try {
       const response = await addJobsFromPaths(paths);
       const items = response.items;
@@ -456,7 +456,7 @@ export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
                   void startRecognition();
                 }}
               >
-                {uploading ? 'Загрузка…' : 'Распознать'}
+                {uploading ? 'Добавление…' : 'Распознать'}
               </Button>
             ) : null}
           </div>
@@ -525,8 +525,8 @@ export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
           <span>
             {jobs.length === 0
               ? recognizeImmediately
-                ? 'Очередь пуста. Добавьте mp3 или mp4 — обработка начнётся сразу. Файлы не покидают этот компьютер.'
-                : 'Очередь пуста. Добавьте mp3 или mp4, затем нажмите «Распознать». Файлы обрабатываются на этом компьютере.'
+                ? 'Очередь пуста. Добавьте, например, mp3 или mp4 — обработка начнётся сразу. Файлы не покидают этот компьютер.'
+                : 'Очередь пуста. Добавьте, например, mp3 или mp4, затем нажмите «Распознать». Файлы обрабатываются на этом компьютере.'
               : 'Добавьте следующий файл или откройте готовый результат в списке задач ниже.'}
           </span>
         </div>
@@ -534,7 +534,7 @@ export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
         <section className="files-panel surface" aria-labelledby="selected-files-title">
           <div className="files-head">
             <h2 id="selected-files-title" className="files-title">
-              К отправке: {pluralFiles(files.length)}
+              Выбрано: {pluralFiles(files.length)}
             </h2>
             <Button appearance="subtle" size="small" onClick={clearFiles} disabled={uploading}>
               Очистить
@@ -576,7 +576,7 @@ export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
       {pollError ? (
         <MessageBar intent="warning" className="queue-notice">
           <MessageBarBody>
-            Не удалось получить список задач — убедитесь, что ядро запущено.
+            Не удалось получить список задач — убедитесь, что приложение запущено.
           </MessageBarBody>
         </MessageBar>
       ) : null}
@@ -706,15 +706,17 @@ export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
 
       <div className="info-grid">
         <InfoCard tone="brand" icon={<SparkleRegular fontSize={18} />} title="GigaAM v3 · 214 МБ">
-          Русский язык, пунктуация и нормализация из коробки. Длинные записи режутся
-          Silero VAD на сегменты по паузам.
+          Русский язык, пунктуация и нормализация из коробки. Длинные записи делятся по
+          паузам речи, чтобы распознавание не спотыкалось.
         </InfoCard>
         <InfoCard
           tone="teal"
           icon={<InfoRegular fontSize={18} />}
-          title="ffmpeg внутри"
+          title="Поддерживаемые форматы"
         >
-          mp3, mp4, m4a и видео автоматически приводятся к 16 кГц mono WAV.
+          mp3, mp4 и другие аудио- и видеофайлы автоматически переводятся в формат для
+          распознавания — для этого один раз скачивается небольшая программа ffmpeg
+          (~81 МБ).
         </InfoCard>
         <InfoCard
           tone="purple"

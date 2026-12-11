@@ -71,7 +71,7 @@ def test_unreachable_rag_is_reported_not_raised_by_status() -> None:
     client = RagKbClient("http://127.0.0.1:8000", transport=httpx.MockTransport(handler))
     status = client.status()
     assert status["reachable"] is False
-    assert "недоступен" in status["error"]
+    assert "недоступна" in status["error"]
 
     with pytest.raises(RagError) as excinfo:
         client.search("API", 3)

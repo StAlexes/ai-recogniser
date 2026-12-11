@@ -38,7 +38,7 @@ def _ensure_enabled(settings: Settings) -> None:
     if not settings.rag_enabled:
         raise HTTPException(
             status_code=409,
-            detail="Интеграция с RAG выключена. Включите её в настройках.",
+            detail="База знаний выключена в настройках.",
         )
 
 

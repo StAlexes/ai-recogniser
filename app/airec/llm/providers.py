@@ -424,13 +424,13 @@ class LlamaCppProvider(LLMProvider):
             # вообще (в т.ч. в кастомном пути).  CPU-сборка подменой не
             # стала бы: она молча игнорирует --n-gpu-layers.
             raise LLMError(
-                "Vulkan-среда llama.cpp не установлена. Она скачается "
-                "автоматически при первом запуске саммари с устройством GPU "
-                "— либо скачайте «llama.cpp Vulkan / GPU» в менеджере моделей."
+                "Модуль для видеокарты не установлен. Он скачается "
+                "автоматически при первом запуске саммари на видеокарте — "
+                "либо скачайте «Саммари на видеокарте (llama.cpp)» в менеджере моделей."
             )
         raise LLMError(
-            "llama-server не найден. Скачайте runtime в менеджере моделей "
-            "(«Среда llama.cpp») или укажите путь в настройках."
+            "Программа саммари не найдена. Скачайте её в менеджере моделей "
+            "(«Программа для саммари») или укажите путь в настройках."
         )
 
     def _start_server(self) -> None:
@@ -464,7 +464,7 @@ class LlamaCppProvider(LLMProvider):
                 raise LLMError(
                     "llama-server завершился при старте "
                     f"(код {self._process.returncode}). Проверьте, что "
-                    "runtime llama.cpp и GGUF-модель совместимы."
+                    "программа llama.cpp и модель совместимы."
                 )
             try:
                 resp = self._client.get("/v1/models", timeout=3.0)
@@ -487,8 +487,8 @@ class LlamaCppProvider(LLMProvider):
             model_path = Path(self.model)
             if not model_path.is_file() or model_path.suffix.lower() != ".gguf":
                 raise LLMError(
-                    "GGUF-модель для саммари не найдена. Скачайте модель в "
-                    "менеджере моделей и выберите её в настройках."
+                    "Модель для саммари не скачана. Откройте менеджер "
+                    "моделей, скачайте модель и выберите её в настройках."
                 )
             # Помним исходный выбор: после неудачного отката настройки
             # провайдера должны остаться как задал пользователь.
@@ -574,13 +574,13 @@ class LlamaCppProvider(LLMProvider):
             # понятную ошибку вместо сырого «[WinError 10054]…», которую UI
             # показывал в плашке этапа саммаризации.
             raise LLMError(
-                f"Связь с llama-server потеряна во время саммаризации ({exc}). "
+                f"Связь с движком саммари потеряна ({exc}). "
                 "Повторите запуск этапа — модель будет запущена заново."
             ) from exc
         if resp.status_code != 200:
             if resp.status_code == 400 and "exceed_context_size" in resp.text:
                 raise LLMError(
-                    "Промпт саммаризации не влез в контекст модели. "
+                    "Инструкция для саммари не влезла в контекст модели. "
                     "Увеличьте «Размер контекста» в настройках саммари "
                     f"(сейчас {self.ctx_size}) — например до {self.ctx_size * 2}."
                 )
@@ -617,7 +617,7 @@ class LlamaCppProvider(LLMProvider):
             # Грамматика делает это практически невозможным; остаётся на случай
             # несовместимого llama-server (без поддержки json_schema).
             raise LLMError(
-                "модель вернула невалидный JSON: "
+                "модель ответила в неожиданном формате: "
                 f"{exc}; начало ответа: {content[:200]!r}"
             ) from exc
         return _normalize_summary(parsed)
@@ -804,7 +804,7 @@ class ExternalProvider(LLMProvider):
                 parsed = _parse_json_strict(retry_content)
             except json.JSONDecodeError as retry_exc:
                 raise LLMError(
-                    "модель вернула невалидный JSON дважды: "
+                    "модель ответила в неожиданном формате дважды: "
                     f"{retry_exc}; начало ответа: {retry_content[:200]!r}"
                 ) from retry_exc
         return _normalize_summary(parsed)

@@ -159,11 +159,11 @@ def load_se(
             from onnx_asr.loader import Manager
         except ImportError as exc:
             raise DiarizationError(
-                "Компоненты диаризации не установлены. Установите extras «asr»."
+                "Компоненты диаризации не установлены. Переустановите приложение."
             ) from exc
 
         if "CPUExecutionProvider" not in ort.get_available_providers():
-            raise DiarizationError("ONNX Runtime не предоставляет CPUExecutionProvider для диаризации.")
+            raise DiarizationError("Не удалось запустить модуль диаризации.")
 
         session_options = None
         if cpu_threads > 0:
@@ -229,11 +229,11 @@ def load_pyannote(
             from huggingface_hub import hf_hub_download
         except ImportError as exc:
             raise DiarizationError(
-                "Компоненты диаризации не установлены. Установите extras «asr»."
+                "Компоненты диаризации не установлены. Переустановите приложение."
             ) from exc
 
         if "CPUExecutionProvider" not in ort.get_available_providers():
-            raise DiarizationError("ONNX Runtime не предоставляет CPUExecutionProvider для диаризации.")
+            raise DiarizationError("Не удалось запустить модуль диаризации.")
 
         session_options = None
         if cpu_threads > 0:
@@ -652,7 +652,7 @@ def _embed(
         if progress is not None:
             progress(
                 0.9 * min((offset + len(batch)) / total, 1.0),
-                f"Эмбеддинги спикеров: {offset + len(batch)} из {len(usable)}",
+                f"Сравнение голосов: {offset + len(batch)} из {len(usable)}",
             )
     return np.vstack(embeddings)
 
@@ -1850,7 +1850,7 @@ def _diarize_with_embeddings(
     except DiarizationCancelled:
         raise
     except Exception as exc:  # onnx runtime/preprocessor failure
-        raise DiarizationError(f"Не удалось вычислить эмбеддинги спикеров: {exc}") from exc
+        raise DiarizationError(f"Не удалось сравнить голоса: {exc}") from exc
 
     # Unit vectors, one per embedded segment.
     unit_embeddings = [_normalize(embedding.reshape(-1)) for embedding in embeddings]

@@ -34,7 +34,7 @@ export function statusLabel(status: JobStatus): string {
     case 'queued':
       return 'В очереди';
     case 'running':
-      return 'Распознавание';
+      return 'Выполняется';
     case 'done':
       return 'Готово';
     case 'error':
@@ -111,15 +111,15 @@ export function jobElapsedSeconds(job: JobSummary, now: number): number | null {
 export function stageStatusText(stage: JobStage): string {
   switch (stage.status) {
     case 'pending':
-      return 'ожидает';
+      return 'Ожидает';
     case 'running':
-      return stage.phase || 'выполняется';
+      return stage.phase || 'Выполняется';
     case 'done':
-      return 'готово';
+      return 'Готово';
     case 'error':
-      return 'ошибка';
+      return 'Ошибка';
     case 'skipped':
-      return stage.phase || 'пропущено';
+      return stage.phase || 'Пропущено';
   }
 }
 

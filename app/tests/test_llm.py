@@ -425,7 +425,7 @@ class TestResponseFormat:
 
         monkeypatch.setattr(provider._client, "post", fake_post)
         provider._ensure_running = lambda: None  # type: ignore[method-assign]
-        with pytest.raises(LLMError, match="невалидный JSON"):
+        with pytest.raises(LLMError, match="неожиданном формате"):
             provider.summarize("Текст")
 
     def test_external_retries_without_response_format_on_400(self, monkeypatch) -> None:
@@ -562,7 +562,7 @@ class TestMapPhaseSalvage:
             ) -> dict[str, object]:
                 calls.append(text)
                 if len(calls) == 2:
-                    raise LLMError("модель вернула невалидный JSON: Expecting ':'")
+                    raise LLMError("модель ответила в неожиданном формате: Expecting ':'")
                 return super().summarize(
                     text, language=language, instructions=instructions, freeform=freeform
                 )
@@ -902,7 +902,7 @@ class TestLoopbackProxyImmunity:
 
         monkeypatch.setattr(provider, "_client", FakeClient())
 
-        with pytest.raises(LLMError, match="Связь с llama-server потеряна"):
+        with pytest.raises(LLMError, match="Связь с движком саммари потеряна"):
             provider._chat([{"role": "user", "content": "привет"}])
 
 

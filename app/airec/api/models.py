@@ -228,20 +228,20 @@ async def download_model_by_id(
                 )
                 _DOWNLOAD_PROGRESS[model_id] = {
                     "value": 1.0,
-                    "phase": "готово",
+                    "phase": "Готово",
                     "status": "done",
                 }
             except Exception as exc:  # background task: report instead of crashing
                 _DOWNLOAD_PROGRESS[model_id] = {
                     "value": 0.0,
-                    "phase": f"ошибка: {exc}",
+                    "phase": f"Ошибка: {exc}",
                     "status": "error",
                 }
                 log.exception("llama-server install failed")
 
         _DOWNLOAD_PROGRESS[model_id] = {
             "value": 0.0,
-            "phase": "подготовка",
+            "phase": "Подготовка",
             "status": "downloading",
         }
         background.add_task(run_runtime_download)
@@ -252,7 +252,7 @@ async def download_model_by_id(
         for extra in extra_files
         if extra.get("filename")
     ):
-        raise HTTPException(status_code=409, detail="модель уже установлена")
+        raise HTTPException(status_code=409, detail="Модель уже установлена")
 
     def progress(value: float, phase: str) -> None:
         _DOWNLOAD_PROGRESS[model_id] = {
@@ -274,20 +274,20 @@ async def download_model_by_id(
             )
             _DOWNLOAD_PROGRESS[model_id] = {
                 "value": 1.0,
-                "phase": "готово",
+                "phase": "Готово",
                 "status": "done",
             }
         except Exception as exc:  # background task: report instead of crashing
             _DOWNLOAD_PROGRESS[model_id] = {
                 "value": 0.0,
-                "phase": f"ошибка: {exc}",
+                "phase": f"Ошибка: {exc}",
                 "status": "error",
             }
             log.exception("model download failed: %s", model_id)
 
     _DOWNLOAD_PROGRESS[model_id] = {
         "value": 0.0,
-        "phase": "подготовка",
+        "phase": "Подготовка",
         "status": "downloading",
     }
     background.add_task(run_download)
@@ -311,7 +311,7 @@ def download_progress(request: Request, model_id: str) -> dict[str, Any]:
             return {
                 "id": model_id,
                 "installed": installed_runtime,
-                "phase": "готово" if installed_runtime else "неизвестно",
+                "phase": "Готово" if installed_runtime else "Неизвестно",
                 "status": "done" if installed_runtime else None,
                 "value": 1.0 if installed_runtime else 0.0,
             }
@@ -319,7 +319,7 @@ def download_progress(request: Request, model_id: str) -> dict[str, Any]:
         return {
             "id": model_id,
             "installed": model_id in installed,
-            "phase": "готово" if model_id in installed else "неизвестно",
+            "phase": "Готово" if model_id in installed else "Неизвестно",
         }
     return {"id": model_id, **progress}
 

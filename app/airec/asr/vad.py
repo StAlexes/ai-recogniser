@@ -89,12 +89,11 @@ def load_vad(cpu_threads: int = 0) -> Any:
             import onnxruntime as ort
         except ImportError as exc:
             raise VadError(
-                "Компоненты VAD не установлены. Установите extras «asr» "
-                "или пересоберите приложение."
+                "Компоненты определения речи не установлены. Переустановите приложение."
             ) from exc
 
         if "CPUExecutionProvider" not in ort.get_available_providers():
-            raise VadError("ONNX Runtime не предоставляет CPUExecutionProvider для VAD.")
+            raise VadError("Не удалось запустить модуль определения речи.")
 
         session_options = None
         if cpu_threads > 0:
@@ -110,7 +109,7 @@ def load_vad(cpu_threads: int = 0) -> Any:
                 sess_options=session_options,
             )
         except Exception as exc:  # download/read/init errors from onnx-asr
-            raise VadError(f"Не удалось загрузить Silero VAD: {exc}") from exc
+            raise VadError(f"Не удалось загрузить модель определения речи: {exc}") from exc
 
         _vad = vad
         _vad_key = key

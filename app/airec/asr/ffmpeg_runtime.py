@@ -183,20 +183,20 @@ def _verify_published_checksum(
             )
     except httpx.HTTPError as exc:
         raise FfmpegInstallError(
-            f"Не удалось скачать контрольные суммы FFmpeg: {exc}", retryable=True
+            f"Не удалось проверить архив FFmpeg: {exc}", retryable=True
         ) from exc
     if response.status_code != 200:
         raise FfmpegInstallError(
-            f"Не удалось скачать контрольные суммы FFmpeg: HTTP {response.status_code}",
+            f"Не удалось проверить архив FFmpeg (код {response.status_code}).",
             retryable=True,
         )
     expected = _checksum_for(response.text, DEFAULT_URL.rsplit("/", 1)[-1])
     if expected is None:
-        raise FfmpegInstallError("В контрольных суммах BtbN нет записи для архива FFmpeg.")
+        raise FfmpegInstallError("Не удалось проверить архив FFmpeg.")
     if _sha256(partial).upper() != expected.upper():
         partial.unlink(missing_ok=True)
         raise FfmpegInstallError(
-            "Контрольная сумма FFmpeg не совпадает. Скачайте FFmpeg заново."
+            "Архив FFmpeg повреждён при скачивании. Повторите скачивание."
         )
 
 
@@ -230,8 +230,8 @@ def install_ffmpeg_zip(zip_path: Path, paths: AppPaths) -> Path:
                 (staging / name).is_file() for name in EXECUTABLE_NAMES
             ):
                 raise FfmpegInstallError(
-                    "В архиве FFmpeg не найден ffmpeg.exe. "
-                    "Скачайте официальную LGPL-сборку BtbN."
+                    "В архиве FFmpeg нет ffmpeg.exe — архив неполный. "
+                    "Повторите скачивание."
                 )
         shutil.rmtree(target, ignore_errors=True)
         os.replace(staging, target)
@@ -240,7 +240,7 @@ def install_ffmpeg_zip(zip_path: Path, paths: AppPaths) -> Path:
         # before install, but a custom manifest without sha must not crash raw.
         shutil.rmtree(staging, ignore_errors=True)
         raise FfmpegInstallError(
-            "Архив FFmpeg повреждён. Скачайте FFmpeg заново."
+            "Архив FFmpeg повреждён. Повторите скачивание."
         ) from exc
     except Exception:
         shutil.rmtree(staging, ignore_errors=True)
@@ -308,11 +308,11 @@ def _single_attempt(
                 return
             if response.status_code not in {200, 206}:
                 raise FfmpegInstallError(
-                    f"Не удалось скачать FFmpeg: HTTP {response.status_code}"
+                    f"Не удалось скачать FFmpeg (код {response.status_code})."
                 )
             _stream_response(response, target, existing=existing, notify=notify, cancel=cancel)
     except httpx.TimeoutException as exc:
-        raise FfmpegInstallError(f"Таймаут соединения: {exc}", retryable=True) from exc
+        raise FfmpegInstallError(f"Не удалось соединиться с сервером: {exc}", retryable=True) from exc
     except httpx.HTTPError as exc:
         raise FfmpegInstallError(f"Ошибка сети: {exc}", retryable=True) from exc
     finally:
@@ -338,11 +338,11 @@ def _download_via_client(
                 return  # the partial file is already complete
             if response.status_code not in {200, 206}:
                 raise FfmpegInstallError(
-                    f"Не удалось скачать FFmpeg: HTTP {response.status_code}"
+                    f"Не удалось скачать FFmpeg (код {response.status_code})."
                 )
             _stream_response(response, target, existing=existing, notify=notify, cancel=cancel)
     except httpx.TimeoutException as exc:
-        raise FfmpegInstallError(f"Таймаут соединения: {exc}", retryable=True) from exc
+        raise FfmpegInstallError(f"Не удалось соединиться с сервером: {exc}", retryable=True) from exc
     except httpx.HTTPError as exc:
         raise FfmpegInstallError(f"Ошибка сети: {exc}", retryable=True) from exc
 
@@ -442,28 +442,28 @@ def ensure_ffmpeg(
         _download(url, partial, progress=progress, client=client, cancel=cancel)
     if cancel is not None:
         cancel()
-    notify(0.86, "Проверка размера FFmpeg")
+    notify(0.86, "Проверка FFmpeg")
     if expected_size:
         if partial.stat().st_size != expected_size:
             partial.unlink(missing_ok=True)
             raise FfmpegInstallError(
-                "Размер скачанного FFmpeg не совпадает с ожидаемым. Повторите скачивание."
+                "Архив FFmpeg скачался не полностью. Повторите скачивание."
             )
     elif partial.stat().st_size < MIN_ZIP_BYTES:
         partial.unlink(missing_ok=True)
         raise FfmpegInstallError(
-            "Скачанный FFmpeg подозрительно мал. Повторите скачивание."
+            "Архив FFmpeg скачался не полностью. Повторите скачивание."
         )
     if expected_sha:
-        notify(0.9, "Проверка контрольной суммы FFmpeg")
+        notify(0.9, "Проверка FFmpeg")
         actual = _sha256(partial)
         if actual.upper() != expected_sha:
             partial.unlink(missing_ok=True)
             raise FfmpegInstallError(
-                "Контрольная сумма FFmpeg не совпадает. Скачайте FFmpeg заново."
+                "Архив FFmpeg повреждён при скачивании. Повторите скачивание."
             )
     elif "/download/latest/" in url:
-        notify(0.9, "Проверка контрольной суммы FFmpeg")
+        notify(0.9, "Проверка FFmpeg")
         _verify_published_checksum(partial, client=client)
     notify(0.94, "Установка FFmpeg")
     found = install_ffmpeg_zip(partial, paths)

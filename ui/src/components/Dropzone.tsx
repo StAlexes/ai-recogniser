@@ -61,15 +61,15 @@ export function Dropzone({ onFiles, onBrowse }: DropzoneProps) {
       onDrop={handleDrop}
       aria-label={
         dragging
-          ? 'Перетащите mp3 или mp4'
-          : 'Добавить файлы: нажмите или перетащите mp3 или mp4'
+          ? 'Отпустите, чтобы добавить файлы'
+          : 'Добавить файлы: нажмите или перетащите mp3, mp4 или другой аудио- и видеофайл'
       }
     >
       <span className="dropzone-icon" aria-hidden="true">
         <ArrowUploadRegular fontSize={24} />
       </span>
       <span className="dropzone-title">
-        {dragging ? 'Перетащите mp3 или mp4' : 'Перетащите файлы сюда'}
+        {dragging ? 'Отпустите файлы здесь' : 'Перетащите файлы сюда'}
       </span>
       <span className="dropzone-sub">
         {dragging ? 'Отпустите, чтобы добавить файлы' : 'или нажмите, чтобы выбрать'}

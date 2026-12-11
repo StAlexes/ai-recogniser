@@ -3,14 +3,14 @@
     {
       "id": "gigaam-v3-e2e-ctc",
       "kind": "asr",
-      "title": "GigaAM v3 e2e CTC int8",
+      "title": "GigaAM v3 — распознавание речи",
       "repo": "istupakov/gigaam-v3-onnx",
       "filename": "v3_e2e_ctc.int8.onnx",
       "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/main/v3_e2e_ctc.int8.onnx",
       "size_bytes": 224893347,
       "sha256": "",
       "license": "MIT",
-      "note": "Основная ASR-модель (скачивается автоматически при первом запуске)",
+      "note": "Основная модель распознавания (скачивается автоматически при первом запуске)",
       "purpose": "расшифровка",
       "extra_files": [
         {
@@ -26,7 +26,7 @@
     {
       "id": "gigaam-multilingual-ctc",
       "kind": "asr",
-      "title": "GigaAM Multilingual CTC",
+      "title": "GigaAM Multilingual — 5 языков",
       "repo": "istupakov/gigaam-multilingual-ctc-onnx",
       "filename": "multilingual_ctc.int8.onnx",
       "url": "https://huggingface.co/istupakov/gigaam-multilingual-ctc-onnx/resolve/main/multilingual_ctc.int8.onnx",
@@ -49,7 +49,7 @@
     {
       "id": "wespeaker-voxceleb-resnet34",
       "kind": "diarization",
-      "title": "WeSpeaker ResNet34 (VoxCeleb)",
+      "title": "WeSpeaker ResNet34",
       "repo": "Wespeaker/wespeaker-voxceleb-resnet34",
       "filename": "voxceleb_resnet34.onnx",
       "url": "https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34/resolve/main/voxceleb_resnet34.onnx",
@@ -62,7 +62,7 @@
     {
       "id": "wespeaker-voxceleb-campplus",
       "kind": "diarization",
-      "title": "WeSpeaker CAM++ (VoxCeleb)",
+      "title": "WeSpeaker CAM++",
       "repo": "Wespeaker/wespeaker-voxceleb-campplus",
       "filename": "voxceleb_CAM++.onnx",
       "url": "https://huggingface.co/Wespeaker/wespeaker-voxceleb-campplus/resolve/main/voxceleb_CAM++.onnx",
@@ -75,7 +75,7 @@
     {
       "id": "wespeaker-voxceleb-ecapa-tdnn512",
       "kind": "diarization",
-      "title": "WeSpeaker ECAPA-TDNN512 (VoxCeleb)",
+      "title": "WeSpeaker ECAPA-TDNN",
       "repo": "Wespeaker/wespeaker-voxceleb-ecapa-tdnn512",
       "filename": "voxceleb_ECAPA512.onnx",
       "url": "https://huggingface.co/Wespeaker/wespeaker-voxceleb-ecapa-tdnn512/resolve/main/voxceleb_ECAPA512.onnx",
@@ -88,7 +88,7 @@
     {
       "id": "wespeaker-voxceleb-resnet293-LM",
       "kind": "diarization",
-      "title": "WeSpeaker ResNet293-LM (VoxCeleb)",
+      "title": "WeSpeaker ResNet293-LM",
       "repo": "Wespeaker/wespeaker-voxceleb-resnet293-LM",
       "filename": "voxceleb_resnet293_LM.onnx",
       "url": "https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet293-LM/resolve/main/voxceleb_resnet293_LM.onnx",
@@ -101,7 +101,7 @@
     {
       "id": "pyannote-segmentation-3.0",
       "kind": "diarization",
-      "title": "PyAnnote 3.0 + WeSpeaker (тембр)",
+      "title": "PyAnnote 3.0 + WeSpeaker",
       "repo": "onnx-community/pyannote-segmentation-3.0",
       "filename": "model.onnx",
       "url": "https://huggingface.co/onnx-community/pyannote-segmentation-3.0/resolve/main/onnx/model.onnx",
@@ -114,7 +114,7 @@
     {
       "id": "t-lite-it-2.1-8b-q4_k_m",
       "kind": "llm-gguf",
-      "title": "T-lite-it-2.1 8B Q4_K_M (T-Bank)",
+      "title": "T-lite 2.1 — саммари, русская",
       "filename": "T-lite-it-2.1-Q4_K_M.gguf",
       "url": "https://huggingface.co/t-tech/T-lite-it-2.1-GGUF/resolve/main/T-lite-it-2.1-Q4_K_M.gguf",
       "size_bytes": 5027750240,
@@ -126,7 +126,7 @@
     {
       "id": "qwen3-4b-q4_k_m",
       "kind": "llm-gguf",
-      "title": "Qwen3-4B Q4_K_M",
+      "title": "Qwen3 4B — саммари, лёгкая",
       "filename": "Qwen3-4B-Q4_K_M.gguf",
       "url": "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
       "size_bytes": 2497280256,
@@ -138,25 +138,25 @@
     {
       "id": "llama-server-cpu-x64",
       "kind": "runtime",
-      "title": "llama.cpp CPU (llama-server)",
+      "title": "Саммари на процессоре (llama.cpp)",
       "filename": "llama-server-cpu-x64.zip",
       "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-win-cpu-x64.zip",
       "size_bytes": 24376086,
       "sha256": "8A702BB07C873B133C56EB3ACD92A48D7C5C9AD339C6435EDDC5185E46E1A043",
       "license": "MIT",
-      "note": "Локальный runtime llama.cpp для саммари. Скачивается один раз, работает офлайн.",
+      "note": "Программа, которая считает саммари на этом компьютере. Скачивается один раз, работает без интернета.",
       "purpose": "саммаризация"
     },
     {
       "id": "llama-server-vulkan-x64",
       "kind": "runtime",
-      "title": "llama.cpp Vulkan / GPU (llama-server)",
+      "title": "Саммари на видеокарте (llama.cpp)",
       "filename": "llama-server-vulkan-x64.zip",
       "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11946/llama-b11946-bin-win-vulkan-x64.zip",
       "size_bytes": 37303240,
       "sha256": "B65B2837C584CA2D37033B8A947513FC02649199077A17455F416921AA6EB8F5",
       "license": "MIT",
-      "note": "GPU-ускорение саммари через Vulkan: NVIDIA, AMD и Intel (включая iGPU). Скачивается при первом запуске с устройством GPU.",
+      "note": "Саммари считается на видеокарте — быстрее, чем на процессоре. Поддерживаются NVIDIA, AMD и Intel. Скачивается при первом запуске на видеокарте.",
       "purpose": "саммаризация"
     }
   ]

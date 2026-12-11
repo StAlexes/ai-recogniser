@@ -333,6 +333,13 @@ export function SettingsPage({
   const isExternalLlm = settings?.llm_provider === 'external';
   const usesHttpLlm =
     settings?.llm_provider === 'external' || settings?.llm_provider === 'ollama';
+  // Человекочитаемые метки провайдеров вместо сырых id («llamacpp-local»…).
+  const PROVIDER_LABELS: Record<string, string> = {
+    'llamacpp-local': 'На этом компьютере (встроенный движок)',
+    ollama: 'Ollama на этом компьютере',
+    external: 'Внешний сервер',
+  };
+  const providerLabel = PROVIDER_LABELS[settings?.llm_provider ?? ''] ?? '';
 
   // Первопричина 404 в логах: провайдер ollama, а в llm_model — имя GGUF-файла
   // (T-lite/Qwen3 из каталога моделей).  Предупреждаем прямо в настройках.
@@ -363,13 +370,13 @@ export function SettingsPage({
   );
   const diarizationHint =
     diarizationValue === 'custom'
-      ? 'Папка с моделью в формате ONNX: WeSpeaker (.onnx) или PyAnnote (model.onnx).'
+      ? 'Папка с файлом модели: WeSpeaker (.onnx) или PyAnnote (model.onnx).'
       : diarizationValue === 'pyannote-segmentation-3.0'
         ? [
             selectedDiarizationModel?.note ?? 'End-to-end разметка спикеров, до 3 участников.',
             selectedDiarizationModel?.license,
             selectedDiarizationModel?.size_mb ? `${selectedDiarizationModel.size_mb} МБ` : null,
-            selectedDiarizationModel?.installed ? 'скачана' : 'загрузится при первом запуске',
+            selectedDiarizationModel?.installed ? 'скачана' : 'скачается при первом запуске',
           ]
             .filter(Boolean)
             .join(' · ')
@@ -382,11 +389,11 @@ export function SettingsPage({
                 : null,
               selectedDiarizationModel.installed
                 ? 'скачана'
-                : 'загрузится при первом запуске',
+                : 'скачается при первом запуске',
             ]
             .filter(Boolean)
             .join(' · ')
-          : 'Модель загрузится автоматически при первом запуске.';
+          : 'Модель скачается автоматически при первом запуске.';
 
   const themeLabel =
     THEME_OPTIONS.find((option) => option.value === settings?.theme)?.label ?? 'Системная';
@@ -395,7 +402,7 @@ export function SettingsPage({
     (model) => !model.local && model.location === 'huggingface-cache',
   ).length;
 
-  // Группы гиперпараметров зависят от активного движка: pyannote — своя
+  // Пресеты диаризации зависят от активного движка: pyannote — своя
   // тройка (Совещание/Интервью/Конференция), у остальных — wespeaker.
   const profileEngine =
     diarizationValue === 'pyannote-segmentation-3.0' ? 'pyannote' : 'wespeaker';
@@ -414,7 +421,7 @@ export function SettingsPage({
     return (
       <div className="prompt-editor">
         <PageHeader
-          title="Промпт саммаризации"
+          title="Инструкция для саммари"
           subtitle="Дополнительная инструкция для модели: что вынести в саммари, стиль,
             объём, формат ответа (разделы, списки, таблицы). Пусто — встроенная
             инструкция со стандартной структурой."
@@ -426,13 +433,13 @@ export function SettingsPage({
         />
         <section className="prompt-editor-card surface" aria-labelledby="prompt-editor-title">
           <h2 id="prompt-editor-title" className="settings-card-title">
-            Текст промпта
+            Текст инструкции
           </h2>
           <Textarea
             className="prompt-editor-textarea"
-            aria-label="Текст промпта саммаризации"
+            aria-label="Текст инструкции для саммари"
             value={promptDraft}
-            placeholder="Например: составляй саммари от лица руководителя встречи, отдельно выноси риски со сроками и всех упомянутых клиентов."
+            placeholder="Например: составляйте саммари от лица руководителя встречи, отдельно выносите риски со сроками и всех упомянутых клиентов."
             resize="vertical"
             rows={14}
             maxLength={4000}
@@ -483,11 +490,11 @@ export function SettingsPage({
       />
 
       {loading ? (
-        <LoadingState label="Загружаем настройки…" />
+        <LoadingState label="Загрузка настроек…" />
       ) : loadError !== null || settings === null ? (
         <ErrorState
           title="Настройки недоступны"
-          description={loadError ?? 'Ядро не вернуло настройки.'}
+          description={loadError ?? 'Приложение не вернуло настройки.'}
           action={
             <Button
               icon={<ArrowClockwiseRegular />}
@@ -580,8 +587,7 @@ export function SettingsPage({
                 <div className="settings-row-text">
                   <span className="settings-label">Уведомления</span>
                   <span className="settings-hint">
-                    Нативные уведомления Windows с кнопками «Открыть результат» и
-                    «Открыть папку».
+                    Уведомления Windows с кнопками «Открыть результат» и «Открыть папку».
                   </span>
                 </div>
                 <div className="settings-control">
@@ -601,8 +607,8 @@ export function SettingsPage({
                     Распознавать файл немедленно при добавлении
                   </span>
                   <span className="settings-hint">
-                    При отключении файлы добавляются в очередь, но не начинаются
-                    до нажатия «Распознать».
+                    Если выключить, файлы добавляются в очередь, но обработка
+                    начинается только после нажатия «Распознать».
                   </span>
                 </div>
                 <div className="settings-control">
@@ -620,8 +626,8 @@ export function SettingsPage({
                 <div className="settings-row-text">
                   <span className="settings-label">Хранить извлечённое аудио</span>
                   <span className="settings-hint">
-                    WAV-копия дорожки из mp3/mp4 остаётся в папке задачи после
-                    распознавания (по умолчанию удаляется).
+                    Копия звуковой дорожки из mp3/mp4 остаётся в папке задачи
+                    после распознавания (по умолчанию удаляется).
                   </span>
                 </div>
                 <div className="settings-control">
@@ -722,8 +728,7 @@ export function SettingsPage({
                   <span className="settings-label">Нарезка по сегментам (VAD)</span>
                   <span className="settings-hint">
                     Длинные записи делятся по паузам речи перед распознаванием.
-                    Пауза, порог речи и отступ берутся из калиброванной группы
-                    параметров (diarization_profiles.yaml).
+                    Пауза, порог речи и отступ берутся из выбранного пресета.
                   </span>
                 </div>
                 <div className="settings-control">
@@ -741,7 +746,7 @@ export function SettingsPage({
                 <div className="settings-row-text">
                   <span className="settings-label">Максимальная длина сегмента</span>
                   <span className="settings-hint">
-                    От 5 до 120 секунд. Слишком длинный сегмент не влезет в модель.
+                    От 5 до 120 секунд. Слишком длинные сегменты распознаются хуже.
                   </span>
                 </div>
                 <div className="settings-control settings-control-rag-k">
@@ -794,15 +799,15 @@ export function SettingsPage({
               Диаризация (кто говорит)
             </h2>
             <p className="settings-card-sub">
-              Определяет участников разговора по голосу и помечает каждый сегмент
-              именем спикера. Модель эмбеддингов (25–115 МБ) можно выбрать ниже;
-              она скачивается автоматически при первом использовании.
+              Определяет по голосу, кто говорит, и помечает каждую реплику именем
+              спикера. Модель (25–115 МБ) выбирается ниже и скачается автоматически
+              при первом использовании.
             </p>
 
             <div className="settings-rows">
               <div className="settings-row">
                 <div className="settings-row-text">
-                  <span className="settings-label">Разбор по участникам</span>
+                  <span className="settings-label">Разбор по спикерам</span>
                   <span className="settings-hint">
                     Помечать сегменты именами спикеров (Спикер 1, Спикер 2…).
                   </span>
@@ -876,17 +881,16 @@ export function SettingsPage({
 
               <div className="settings-row">
                 <div className="settings-row-text">
-                  <span className="settings-label">Группа параметров</span>
+                  <span className="settings-label">Пресет</span>
                   <span className="settings-hint">
-                    Калибровка под тип записи: совещание, интервью или
-                    конференция. Значения хранятся в файле
-                    diarization_profiles.yaml в папке данных — правки
-                    применяются без перезапуска.
+                    Набор настроек под тип записи: совещание, интервью или
+                    конференция. Правки в файле пресетов применяются без
+                    перезапуска.
                   </span>
                 </div>
                 <div className="settings-control settings-control-model">
                   <Dropdown
-                    aria-label="Группа параметров диаризации"
+                    aria-label="Пресет диаризации"
                     value={profileLabel}
                     selectedOptions={[profileValue]}
                     disabled={!settings.diarize_enabled || profileGroups.length === 0}
@@ -910,26 +914,26 @@ export function SettingsPage({
 
           <section className="settings-card surface" aria-labelledby="settings-llm">
             <h2 id="settings-llm" className="settings-card-title">
-              LLM-саммари
+              Саммари (краткое содержание)
             </h2>
             <p className="settings-card-sub">
-              Локальная LLM через llama-server (llama.cpp) или внешний OpenAI-совместимый API.
-              Саммари и ответы на вопросы по транскрипту.
+              Саммари и ответы на вопросы по расшифровке. Считается на этом
+              компьютере (llama.cpp или Ollama) или на внешнем сервере в сети.
             </p>
 
             <div className="settings-rows">
               <div className="settings-row">
                 <div className="settings-row-text">
-                  <span className="settings-label">Провайдер LLM</span>
+                  <span className="settings-label">Где считать саммари</span>
                   <span className="settings-hint">
-                    «llamacpp-local» — локальный llama-server на этом ПК;
-                    «external» — внешний API (только по явному включению).
+                    Встроенный движок и Ollama работают на этом компьютере;
+                    «Внешний сервер» — сервер с моделями в вашей сети.
                   </span>
                 </div>
                 <div className="settings-control settings-control-model">
                   <Dropdown
-                    aria-label="Провайдер LLM"
-                    value={settings.llm_provider}
+                    aria-label="Где считать саммари"
+                    value={providerLabel}
                     selectedOptions={[settings.llm_provider]}
                     onOptionSelect={(_event, data) => {
                       if (data.optionValue !== undefined) {
@@ -938,13 +942,13 @@ export function SettingsPage({
                     }}
                   >
                     <Option key="llamacpp-local" value="llamacpp-local">
-                      llama.cpp (локально)
+                      На этом компьютере (встроенный движок)
                     </Option>
                     <Option key="ollama" value="ollama">
-                      Ollama (локально)
+                      Ollama на этом компьютере
                     </Option>
                     <Option key="external" value="external">
-                      Внешний OpenAI-совместимый API
+                      Внешний сервер
                     </Option>
                   </Dropdown>
                 </div>
@@ -952,16 +956,16 @@ export function SettingsPage({
 
               <div className="settings-row">
                 <div className="settings-row-text">
-                  <span className="settings-label">Путь к llama-server</span>
+                  <span className="settings-label">Путь к программе саммари</span>
                   <span className="settings-hint">
                     Необязательно. Файл llama-server.exe или папка с ним. Если пусто,
-                    используется runtime, скачанный в менеджере моделей.
+                    используется программа, скачанная в менеджере моделей.
                   </span>
                 </div>
                 <div className="settings-control settings-control-rag">
                   <Input
                     className="settings-input-wide"
-                    aria-label="Путь к llama-server"
+                    aria-label="Путь к программе саммари"
                     value={settings.llm_server_path}
                     disabled={settings.llm_provider !== 'llamacpp-local'}
                     placeholder="Например, D:\llama.cpp\llama-server.exe"
@@ -977,14 +981,14 @@ export function SettingsPage({
                   <span className="settings-label">Устройство вычислений</span>
                   <span className="settings-hint">
                     {settings.llm_device === 'vulkan'
-                      ? 'Саммари считается на видеоадаптере (дискретном или интегрированном). Vulkan-среда ~37 МБ скачается при первом запуске.'
-                      : 'GPU (Vulkan) ускоряет саммари в разы — подойдёт и встроенная графика. Среда скачается при первом запуске.'}
+                      ? 'Саммари считается на видеокарте. Модуль для видеокарты (~37 МБ) скачается при первом запуске.'
+                      : 'На видеокарте саммари считается в разы быстрее — подойдёт и встроенная графика. Модуль скачается при первом запуске.'}
                   </span>
                 </div>
                 <div className="settings-control settings-control-rag">
                   <Dropdown
-                    aria-label="Устройство вычислений LLM"
-                    value={settings.llm_device === 'vulkan' ? 'GPU (Vulkan)' : 'CPU'}
+                    aria-label="Устройство вычислений саммари"
+                    value={settings.llm_device === 'vulkan' ? 'Видеокарта' : 'Процессор'}
                     selectedOptions={[settings.llm_device === 'vulkan' ? 'vulkan' : 'cpu']}
                     disabled={usesHttpLlm}
                     onOptionSelect={(_event, data) => {
@@ -998,10 +1002,10 @@ export function SettingsPage({
                     }}
                   >
                     <Option key="cpu" value="cpu">
-                      CPU
+                      Процессор
                     </Option>
                     <Option key="vulkan" value="vulkan">
-                      GPU (Vulkan)
+                      Видеокарта
                     </Option>
                   </Dropdown>
                 </div>
@@ -1012,12 +1016,12 @@ export function SettingsPage({
                   <div className="settings-row-text">
                     <span className="settings-label">Видеоадаптер</span>
                     <span className="settings-hint">
-                      Авто — llama-server сам выберет быстрейший адаптер.
+                      Авто — программа сама выберет самый быстрый адаптер.
                     </span>
                   </div>
                   <div className="settings-control settings-control-rag">
                     <Dropdown
-                      aria-label="Видеоадаптер для LLM"
+                      aria-label="Видеоадаптер для саммари"
                       value={
                         settings.llm_gpu_device === ''
                           ? 'Авто'
@@ -1050,10 +1054,10 @@ export function SettingsPage({
               {settings.llm_device === 'vulkan' ? (
                 <div className="settings-row">
                   <div className="settings-row-text">
-                    <span className="settings-label">Слои модели на GPU</span>
+                    <span className="settings-label">Слои модели на видеокарте</span>
                     <span className="settings-hint">
-                      99 — вся модель на видеоадаптере. Меньше — часть слоёв
-                      считается на CPU (помогает при нехватке видеопамяти).
+                      99 — вся модель на видеокарте. Меньше — часть считается
+                      на процессоре (помогает при нехватке видеопамяти).
                     </span>
                   </div>
                   <div className="settings-control settings-control-rag-k">
@@ -1061,7 +1065,7 @@ export function SettingsPage({
                       type="number"
                       min={0}
                       max={99}
-                      aria-label="Слои GGUF-модели на GPU"
+                      aria-label="Слои модели на видеокарте"
                       value={String(settings.llm_gpu_layers)}
                       disabled={usesHttpLlm}
                       onChange={(_event, data) => {
@@ -1077,20 +1081,20 @@ export function SettingsPage({
 
               <div className="settings-row">
                 <div className="settings-row-text">
-                  <span className="settings-label">Модель LLM</span>
+                  <span className="settings-label">Модель саммари</span>
                   <span className="settings-hint">
                     {settings.llm_provider === 'ollama'
                       ? 'Модели, уже установленные в Ollama.'
-                      : 'GGUF-модель для llama-server или модель внешнего API.'}
+                      : 'Модель для встроенного движка или для внешнего сервера.'}
                   </span>
                   {llmModelMismatch ? (
                     <MessageBar intent="warning" className="settings-warning">
                       <MessageBarBody>
-                        В Ollama нет модели с именем GGUF-файла: «{currentLlm}» — запросы
-                        вернут ошибку 404. GGUF-модели (в том числе T-lite от Т-Банка)
-                        работают с провайдером «llama.cpp (локально)». Для Ollama выберите
-                        модель из списка (например gemma3:4b) или установите T-lite командой
-                        `ollama run t-tech/T-lite-it-2.1`.
+                        В Ollama нет модели с именем файла «{currentLlm}» — запросы будут
+                        возвращать ошибку. Скачанные файлы моделей (например T-lite)
+                        работают с вариантом «На этом компьютере (встроенный движок)».
+                        Для Ollama выберите модель из списка или установите её командой
+                        ollama run t-tech/T-lite-it-2.1.
                       </MessageBarBody>
                     </MessageBar>
                   ) : null}
@@ -1099,7 +1103,7 @@ export function SettingsPage({
                   {isExternalLlm ? (
                     <Input
                       className="settings-input-wide"
-                      aria-label="Модель внешнего LLM"
+                      aria-label="Модель внешнего сервера"
                       value={settings.llm_model}
                       placeholder="например bonsai-2.5:27b-mtp"
                       onChange={(_event, data) => {
@@ -1108,7 +1112,7 @@ export function SettingsPage({
                     />
                   ) : (
                     <Dropdown
-                      aria-label="Модель LLM"
+                      aria-label="Модель саммари"
                       value={llmLabel}
                       selectedOptions={[currentLlm]}
                       onOptionSelect={(_event, data) => {
@@ -1131,9 +1135,8 @@ export function SettingsPage({
                 <div className="settings-row-text">
                   <span className="settings-label">Проверить доступ</span>
                   <span className="settings-hint">
-                    Опрашивает /v1/models внешнего сервера (например vLLM на
-                    домашней машине через TailScale) и показывает его модели —
-                    найденные можно выбрать как модель LLM.
+                    Запрашивает список моделей у внешнего сервера и показывает
+                    найденные — одну из них можно выбрать как модель саммари.
                   </span>
                   {externalCheck.status === 'ok' ? (
                     <MessageBar intent="success" className="settings-warning">
@@ -1157,7 +1160,7 @@ export function SettingsPage({
                     disabled={!isExternalLlm || externalCheck.status === 'checking'}
                     onClick={handleExternalCheck}
                   >
-                    {externalCheck.status === 'checking' ? 'Проверяю…' : 'Проверить'}
+                    {externalCheck.status === 'checking' ? 'Проверка…' : 'Проверить'}
                   </Button>
                   {isExternalLlm && (externalCheck.models?.length ?? 0) > 0 ? (
                     <Dropdown
@@ -1190,18 +1193,16 @@ export function SettingsPage({
 
               <div className="settings-row">
                 <div className="settings-row-text">
-                  <span className="settings-label">Доп. параметры запроса (JSON)</span>
+                  <span className="settings-label">Дополнительные параметры запроса (JSON)</span>
                   <span className="settings-hint">
-                    Вариант модели — ключи попадают в тело запроса верхним уровнем:
-                    {' {'}&quot;reasoning_effort&quot;: &quot;low&quot;{'}'} или{' {'}
-                    &quot;chat_template_kwargs&quot;: {' {'}&quot;enable_thinking&quot;: false{'}'}{'}'}.
-                    Пусто — без доп. параметров.
+                    Дополнительные настройки модели в формате JSON. Пусто —
+                    не используются.
                   </span>
                 </div>
                 <div className="settings-control settings-control-rag">
                   <Input
                     className="settings-input-wide"
-                    aria-label="Доп. параметры запроса к внешнему LLM, JSON"
+                    aria-label="Дополнительные параметры запроса, JSON"
                     value={settings.external_llm_extra_body}
                     disabled={!isExternalLlm}
                     placeholder='{"reasoning_effort": "low"}'
@@ -1214,11 +1215,10 @@ export function SettingsPage({
 
               <div className="settings-row">
                 <div className="settings-row-text">
-                  <span className="settings-label">Таймаут запроса</span>
+                  <span className="settings-label">Ожидание ответа</span>
                   <span className="settings-hint">
-                    Секунды на один запрос к внешнему API (30–3600). Саммари
-                    длинной записи через TailScale может генерироваться несколько
-                    минут.
+                    Сколько секунд ждать ответа от внешнего сервера (30–3600).
+                    Саммари длинной записи может готовиться несколько минут.
                   </span>
                 </div>
                 <div className="settings-control settings-control-rag-k">
@@ -1226,7 +1226,7 @@ export function SettingsPage({
                     type="number"
                     min={30}
                     max={3600}
-                    aria-label="Таймаут запроса к внешнему LLM, секунды"
+                    aria-label="Ожидание ответа внешнего сервера, секунды"
                     value={String(settings.external_llm_timeout_s)}
                     disabled={!isExternalLlm}
                     onChange={(_event, data) => {
@@ -1245,8 +1245,8 @@ export function SettingsPage({
                 <div className="settings-row-text">
                   <span className="settings-label">Составлять саммари автоматически</span>
                   <span className="settings-hint">
-                    После успешного распознавания сразу запускать LLM-саммари.
-                    Требуется выбранный провайдер и установленная модель.
+                    После успешного распознавания сразу готовить саммари. Нужно,
+                    чтобы провайдер и модель были выбраны.
                   </span>
                 </div>
                 <div className="settings-control">
@@ -1262,7 +1262,7 @@ export function SettingsPage({
 
               <div className="settings-row settings-row-summary-prompt">
                 <div className="settings-row-text">
-                  <span className="settings-label">Промпт саммаризации</span>
+                  <span className="settings-label">Инструкция для саммари</span>
                   <span className="settings-hint">
                     Дополнительная инструкция для модели: что вынести в саммари,
                     стиль, объём, формат ответа (разделы, списки, таблицы).
@@ -1275,24 +1275,26 @@ export function SettingsPage({
                     icon={<EditRegular />}
                     onClick={openPromptEditor}
                   >
-                    {settings.summary_prompt.trim() === '' ? 'Написать промпт' : 'Изменить промпт'}
+                    {settings.summary_prompt.trim() === ''
+                      ? 'Написать инструкцию'
+                      : 'Изменить инструкцию'}
                   </Button>
                 </div>
               </div>
 
               <div className="settings-row">
                 <div className="settings-row-text">
-                  <span className="settings-label">Адрес внешнего API</span>
+                  <span className="settings-label">Адрес внешнего сервера</span>
                   <span className="settings-hint">
-                    OpenAI-совместимый сервер без /v1: http://127.0.0.1:11434
-                    (Ollama) или http://100.x.y.z:8000 — vLLM на домашней машине
-                    через TailScale (IP вида 100.x.y.z).
+                    Сервер с языковыми моделями в вашей сети:
+                    http://127.0.0.1:11434 (Ollama на этом компьютере) или адрес
+                    другого компьютера, например http://192.168.1.10:8000.
                   </span>
                 </div>
                 <div className="settings-control settings-control-rag">
                   <Input
                     className="settings-input-wide"
-                    aria-label="Адрес внешнего LLM API"
+                    aria-label="Адрес внешнего сервера"
                     value={settings.external_llm_base_url}
                     disabled={!usesHttpLlm}
                     placeholder="http://127.0.0.1:11434"
@@ -1305,15 +1307,15 @@ export function SettingsPage({
 
               <div className="settings-row">
                 <div className="settings-row-text">
-                  <span className="settings-label">Ключ API</span>
+                  <span className="settings-label">Ключ доступа</span>
                   <span className="settings-hint">
-                    Для внешнего API (если требуется авторизация).
+                    Для внешнего сервера, если он требует ключ.
                   </span>
                 </div>
                 <div className="settings-control settings-control-rag">
                   <Input
                     type="password"
-                    aria-label="Ключ API LLM"
+                    aria-label="Ключ доступа"
                     value={settings.external_llm_api_key}
                     disabled={!isExternalLlm}
                     placeholder="••••••••"
@@ -1328,7 +1330,7 @@ export function SettingsPage({
                 <div className="settings-row-text">
                   <span className="settings-label">Размер контекста</span>
                   <span className="settings-hint">
-                    Контекстное окно модели в токенах (512–131072).
+                    Объём текста, который модель видит за раз, в токенах (512–131072).
                   </span>
                 </div>
                 <div className="settings-control settings-control-rag-k">
@@ -1337,7 +1339,7 @@ export function SettingsPage({
                     min={512}
                     max={131072}
                     step={512}
-                    aria-label="Размер контекста LLM"
+                    aria-label="Размер контекста саммари"
                     value={String(settings.llm_ctx_size)}
                     disabled={usesHttpLlm}
                     onChange={(_event, data) => {
@@ -1352,10 +1354,10 @@ export function SettingsPage({
 
               <div className="settings-row">
                 <div className="settings-row-text">
-                  <span className="settings-label">Потоки CPU</span>
+                  <span className="settings-label">Потоки процессора</span>
                   <span className="settings-hint">
-                    Потоки для llama-server (0 = автоматически). При устройстве
-                    GPU (Vulkan) на них ложится лишь остаточная работа.
+                    Сколько потоков процессора использовать (0 — автоматически).
+                    При работе на видеокарте процессор почти не загружен.
                   </span>
                 </div>
                 <div className="settings-control settings-control-rag-k">
@@ -1364,7 +1366,7 @@ export function SettingsPage({
                     min={0}
                     max={256}
                     step={1}
-                    aria-label="Потоки CPU для LLM"
+                    aria-label="Потоки процессора для саммари"
                     value={String(settings.llm_threads)}
                     disabled={usesHttpLlm}
                     onChange={(_event, data) => {
@@ -1384,20 +1386,21 @@ export function SettingsPage({
               База знаний
             </h2>
             <p className="settings-card-sub">
-              Подключение к локальному ragkb. Интеграцию можно выключить в любой момент.
+              Подключение к локальному сервису базы знаний. Можно выключить
+              в любой момент.
             </p>
 
             <div className="settings-rows">
               <div className="settings-row">
                 <div className="settings-row-text">
-                  <span className="settings-label">Использовать RAG</span>
+                  <span className="settings-label">Использовать базу знаний</span>
                   <span className="settings-hint">
-                    Поиск и ответы по документам в уже запущенном ragkb.
+                    Поиск и ответы по вашим документам.
                   </span>
                 </div>
                 <div className="settings-control">
                   <Switch
-                    aria-label="Использовать RAG"
+                    aria-label="Использовать базу знаний"
                     checked={settings.rag_enabled}
                     onChange={(_event, data) => {
                       update({ rag_enabled: data.checked });
@@ -1408,15 +1411,16 @@ export function SettingsPage({
 
               <div className="settings-row">
                 <div className="settings-row-text">
-                  <span className="settings-label">Адрес ragkb</span>
+                  <span className="settings-label">Адрес базы знаний</span>
                   <span className="settings-hint">
-                    Обычно http://127.0.0.1:8000. Сервис должен быть запущен отдельно.
+                    Обычно http://127.0.0.1:8000. Сервис запускается отдельно
+                    от приложения.
                   </span>
                 </div>
                 <div className="settings-control settings-control-rag">
                   <Input
                     className="settings-input-wide"
-                    aria-label="Адрес ragkb"
+                    aria-label="Адрес базы знаний"
                     value={settings.rag_url}
                     disabled={!settings.rag_enabled}
                     placeholder="http://127.0.0.1:8000"
@@ -1431,7 +1435,7 @@ export function SettingsPage({
                 <div className="settings-row-text">
                   <span className="settings-label">Фрагментов в ответе</span>
                   <span className="settings-hint">
-                    Сколько источников запрашивать у ragkb: от 1 до 20.
+                    Сколько источников запрашивать у базы знаний: от 1 до 20.
                   </span>
                 </div>
                 <div className="settings-control settings-control-rag-k">
@@ -1439,7 +1443,7 @@ export function SettingsPage({
                     type="number"
                     min={1}
                     max={20}
-                    aria-label="Количество фрагментов RAG"
+                    aria-label="Количество источников базы знаний"
                     value={String(settings.rag_k)}
                     disabled={!settings.rag_enabled}
                     onChange={(_event, data) => {
@@ -1461,12 +1465,13 @@ export function SettingsPage({
               </h2>
               {health?.portable === true ? (
                 <Badge appearance="tint" color="informative" size="small">
-                  Portable
+                  Портативный режим
                 </Badge>
               ) : null}
             </div>
             <p className="settings-card-sub">
-              Модели, кэш, логи и результаты. Путь задаётся при запуске приложения.
+              Модели, кэш, служебные файлы и результаты. Путь задаётся при
+              запуске приложения.
             </p>
 
             <label className="settings-label data-dir-label" htmlFor="data-dir">
@@ -1493,8 +1498,7 @@ export function SettingsPage({
               </Badge>
             </div>
             <p className="settings-card-sub">
-              Установка и проверка моделей, прогресс скачивания и реальные файлы
-              на диске.
+              Скачивание и проверка моделей, прогресс и файлы на диске.
             </p>
 
             <div className="settings-manage-models">
@@ -1514,10 +1518,6 @@ export function SettingsPage({
               </Button>
             </div>
           </section>
-
-          <p className="settings-footnote">
-            Настройки хранятся локально и применяются сразу после изменения.
-          </p>
         </div>
       )}
     </>

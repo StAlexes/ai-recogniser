@@ -134,7 +134,7 @@ def read_pcm16_mono(path: Path, *, sample_rate: int = 16_000) -> Any:
     try:
         import numpy as np
     except ImportError as exc:  # pragma: no cover - asr extras are installed
-        raise AudioError("Для нарезки аудио нужен numpy (extras «asr»).") from exc
+        raise AudioError("Для нарезки аудио не хватает компонентов. Переустановите приложение.") from exc
 
     try:
         with wave.open(str(path), "rb") as wav:

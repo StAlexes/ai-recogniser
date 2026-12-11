@@ -410,7 +410,7 @@ def test_manager_auto_summary_without_llm_keeps_transcript(tmp_path: Path) -> No
     finished = wait_done(manager, job.id)
     assert finished.status == "done"
     assert finished.stages["summary"]["status"] == "error"
-    assert "LLM" in finished.stages["summary"]["phase"]
+    assert "Саммари не настроено" in finished.stages["summary"]["phase"]
     assert finished.text == "Привет, это тестовая расшифровка."
     manager.shutdown()
 

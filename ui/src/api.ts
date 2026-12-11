@@ -174,7 +174,7 @@ export interface ModelsResponse {
 /** The core rejected the session token. */
 export class AuthError extends Error {
   constructor() {
-    super('Нет доступа к ядру');
+    super('Нет доступа к приложению');
     this.name = 'AuthError';
   }
 }
@@ -307,10 +307,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     if (controller.signal.aborted) {
       throw new ApiError(
         0,
-        `Ядро не ответило за ${Math.round(timeoutMs / 1000)} с.`,
+        `Приложение не ответило за ${Math.round(timeoutMs / 1000)} с.`,
       );
     }
-    throw new ApiError(0, 'Не удалось связаться с ядром. Проверьте, что приложение запущено.');
+    throw new ApiError(0, 'Не удалось связаться с приложением. Проверьте, что оно запущено.');
   } finally {
     window.clearTimeout(timer);
   }
@@ -323,7 +323,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     const detail = await readErrorDetail(response);
     throw new ApiError(
       response.status,
-      detail ?? `Ядро вернуло ошибку (HTTP ${response.status}).`,
+      detail ?? `Приложение вернуло ошибку (код ${response.status}).`,
     );
   }
 
@@ -339,7 +339,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   try {
     return JSON.parse(text) as T;
   } catch {
-    throw new ApiError(response.status, 'Ядро вернуло некорректный ответ.');
+    throw new ApiError(response.status, 'Приложение вернуло некорректный ответ.');
   }
 }
 
@@ -590,7 +590,7 @@ export async function fetchJobAudio(jobId: string): Promise<Blob> {
       const detail = await readErrorDetail(response);
       throw new ApiError(
         response.status,
-        detail ?? `Аудио недоступно (HTTP ${response.status}).`,
+        detail ?? `Аудио недоступно (код ${response.status}).`,
       );
     }
     return await response.blob();
@@ -685,9 +685,9 @@ export async function uploadJob(
     });
   } catch {
     if (controller.signal.aborted) {
-      throw new ApiError(0, 'Загрузка файла заняла слишком много времени.');
+      throw new ApiError(0, 'Передача файла заняла слишком много времени.');
     }
-    throw new ApiError(0, 'Не удалось передать файл ядру приложения.');
+    throw new ApiError(0, 'Не удалось передать файл приложению.');
   } finally {
     window.clearTimeout(timer);
   }
@@ -699,13 +699,13 @@ export async function uploadJob(
     const detail = await readErrorDetail(response);
     throw new ApiError(
       response.status,
-      detail ?? `Ядро вернуло ошибку загрузки (HTTP ${response.status}).`,
+      detail ?? `Не удалось передать файл: приложение вернуло ошибку (код ${response.status}).`,
     );
   }
   try {
     return (await response.json()) as JobDetail;
   } catch {
-    throw new ApiError(response.status, 'Ядро вернуло некорректный ответ на загрузку.');
+    throw new ApiError(response.status, 'Приложение вернуло некорректный ответ на передачу файла.');
   }
 }
 

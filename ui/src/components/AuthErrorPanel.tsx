@@ -14,11 +14,10 @@ export function AuthErrorPanel({ onRetry }: AuthErrorPanelProps) {
           <LockClosedRegular fontSize={26} />
         </span>
         <h1 id="auth-title" className="auth-title">
-          Нет доступа к ядру
+          Нет доступа к приложению
         </h1>
         <p className="auth-text">
-          Оболочка не передала актуальный токен доступа. Перезапустите AI Recogniser — токен
-          подставляется автоматически при открытии окна.
+          Перезапустите AI Recogniser — доступ восстановится автоматически при открытии окна.
         </p>
         <p className="auth-hint">
           Если окно открыто вручную в браузере, запустите приложение через AI Recogniser.exe.

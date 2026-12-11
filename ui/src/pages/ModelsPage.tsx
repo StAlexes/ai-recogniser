@@ -36,9 +36,9 @@ const KIND_ORDER = ['asr', 'diarization', 'runtime', 'llm-gguf', 'vad'] as const
 const KIND_LABELS: Record<string, string> = {
   asr: 'Распознавание речи',
   diarization: 'Диаризация (спикеры)',
-  runtime: 'Среда llama.cpp (llama-server)',
+  runtime: 'Программа для саммари (llama.cpp)',
   'llm-gguf': 'Языковые модели для саммари',
-  vad: 'Голосовая активность (VAD)',
+  vad: 'Определение речи (VAD)',
   ollama: 'Ollama (локальные модели)',
 };
 
@@ -73,7 +73,7 @@ function downloadPhase(model: ModelItem): { value: number; phase: string; failed
 
 function installedLabel(model: ModelItem): { text: string; color: 'success' | 'informative' | 'subtle' } {
   if (model.kind === 'runtime' && model.installed) {
-    return { text: 'llama-server установлен', color: 'success' };
+    return { text: 'Установлена', color: 'success' };
   }
   if (model.local) {
     return { text: 'Установлена в папке данных', color: 'success' };
@@ -235,7 +235,7 @@ export function ModelsPage({ onBack, onAuthError }: ModelsPageProps) {
     <>
       <PageHeader
         title="Менеджер ИИ-моделей"
-        subtitle="Реальное скачивание и проверка локальных файлов моделей"
+        subtitle="Скачивание и проверка моделей"
         badge={
           <Badge appearance="tint" color="informative">
             {installedCount} локально
@@ -311,11 +311,11 @@ export function ModelsPage({ onBack, onAuthError }: ModelsPageProps) {
       ) : null}
 
       {loading ? (
-        <LoadingState label="Загрузка каталога моделей…" />
+        <LoadingState label="Открытие каталога моделей…" />
       ) : models.length === 0 ? (
         <ErrorState
-          title="Каталог пуст"
-          description="В сборке отсутствует manifest.json с описанием моделей."
+          title="Каталог моделей недоступен"
+          description="Список моделей не найден. Переустановите приложение."
         />
       ) : (
         <div className="models-groups">
@@ -340,9 +340,9 @@ export function ModelsPage({ onBack, onAuthError }: ModelsPageProps) {
                   const downloading =
                     !model.local &&
                     (activeIds.has(model.id) ||
-                      progress?.phase === 'Скачивание модели' ||
+                      progress?.phase.startsWith('Скачивание') ||
                       progress?.phase === 'Подготовка' ||
-                      progress?.phase === 'Проверка контрольной суммы');
+                      progress?.phase.startsWith('Проверка'));
                   const canInstall =
                     !model.local &&
                     model.kind !== 'ollama' &&
@@ -410,7 +410,7 @@ export function ModelsPage({ onBack, onAuthError }: ModelsPageProps) {
                             {downloading
                               ? 'Скачивание…'
                               : !canInstall
-                                ? 'Нет ссылки'
+                                ? 'Нет источника'
                                 : progress?.failed
                                   ? 'Повторить'
                                   : model.location === 'huggingface-cache'

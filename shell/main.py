@@ -1286,7 +1286,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         paths.ensure()
     except OSError as exc:
-        message = f"{APP_TITLE}: cannot create the data directory {paths.data}: {exc}"
+        message = f"{APP_TITLE}: не удалось создать папку данных {paths.data}: {exc}"
         print(message, file=sys.stderr)
         if getattr(sys, "frozen", False):
             message_box(message)

@@ -45,10 +45,10 @@ export function Sidebar({
   version,
 }: SidebarProps) {
   const statusText = !coreChecked
-    ? 'Проверка ядра…'
+    ? 'Проверка…'
     : coreOnline
-      ? 'Ядро доступно'
-      : 'Ядро недоступно';
+      ? 'Приложение готово'
+      : 'Приложение не отвечает';
   // В браузере (серверный режим) трей и выход из оболочки недоступны.
   const desktop = hasDesktopBridge();
 
@@ -143,16 +143,10 @@ export function Sidebar({
               <dd>{version}</dd>
             </div>
             <div className="about-row">
-              <dt>Ядро</dt>
+              <dt>Состояние</dt>
               <dd className="about-status">
                 <StatusDot online={coreOnline} checked={coreChecked} />
                 <span>{statusText}</span>
-              </dd>
-            </div>
-            <div className="about-row">
-              <dt>План</dt>
-              <dd>
-                <span className="link-like">docs/PLAN.md</span>
               </dd>
             </div>
           </dl>

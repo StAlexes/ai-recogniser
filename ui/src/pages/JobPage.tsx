@@ -154,7 +154,7 @@ function SummaryBody({ summary }: { summary: Record<string, any> }) {
       ) : null}
       {actionItems.length > 0 ? (
         <>
-          <div className="summary-subtitle">Задачи</div>
+          <div className="summary-subtitle">Поручения</div>
           <ul className="summary-list">
             {actionItems.map((item, index) => (
               <li key={index}>
@@ -1109,7 +1109,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
         },
       );
       if (!response.ok) {
-        showError(`Сохранение не удалось (HTTP ${response.status}).`);
+        showError(`Сохранение не удалось (код ${response.status}).`);
         return;
       }
       const blob = await response.blob();
@@ -1235,10 +1235,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
   const profileOptions: Array<{ value: string; label: string }> = [
     {
       value: '',
-      label:
-        job?.diarize_profile !== undefined && job.diarize_profile !== ''
-          ? 'По настройкам'
-          : 'По настройкам (текущая)',
+      label: 'Как в настройках',
     },
     ...availableProfiles.map((group) => ({ value: group.id, label: group.label })),
   ];
@@ -1267,8 +1264,8 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
       setJob(updated);
       setNotice(
         value === ''
-          ? 'Профиль «По настройкам»: при запуске диаризации будет применена глобальная группа.'
-          : 'Группа параметров сохранена для этой задачи.',
+          ? 'Пресет «Как в настройках»: при запуске диаризации применится пресет из настроек приложения.'
+          : 'Пресет сохранён для этой задачи.',
       );
     } catch (reason: unknown) {
       setProfileDraft(previous);
@@ -1290,10 +1287,12 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
           formatBytes(job.size_bytes),
           job.duration_s !== null ? `аудио ${formatDuration(job.duration_s)}` : null,
           job.status !== 'queued'
-            ? `время выполнения ${formatDuration(jobElapsedSeconds(job, now))}`
+            ? `время выполнения: ${formatDuration(jobElapsedSeconds(job, now))}`
             : null,
           speakerCount > 0 ? `спикеров: ${speakerCount}` : null,
-          job.rtf !== null ? `RTFx ${job.rtf.toFixed(1).replace('.', ',')}` : null,
+          job.rtf !== null
+            ? `скорость: ${job.rtf.toFixed(1).replace('.', ',')}× реального времени`
+            : null,
         ]
           .filter((item): item is string => item !== null)
           .join(' · ');
@@ -1389,10 +1388,10 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
         <section className="job-toolbar surface" aria-label="Действия с задачей">
         <div className="job-toolbar-actions">
           {job !== null ? (
-            <span className="job-profile-inline" aria-label="Группа параметров диаризации">
-              <span className="job-profile-label">Группа параметров:</span>
+            <span className="job-profile-inline" aria-label="Пресет диаризации">
+              <span className="job-profile-label">Пресет:</span>
               <Dropdown
-                aria-label="Группа параметров диаризации для этой задачи"
+                aria-label="Пресет диаризации для этой задачи"
                 value={profileLabel}
                 selectedOptions={[profileValue]}
                 disabled={stageBusy !== null || profileOptions.length <= 1}
@@ -1534,7 +1533,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
 
         {job !== null && effectiveProfile === '' ? (
           <span className="job-stage-profile-hint">
-            Глобальная группа: {globalGroupLabel}
+            Пресет из настроек: {globalGroupLabel}
           </span>
         ) : null}
         </section>
@@ -1695,7 +1694,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
                           : ''}
                       </span>
                       <span className="review-speakers-hint">
-                        имя — в расшифровку и саммари; «объединить с…» клеит
+                        имя — в расшифровку и саммари; «объединить с…» объединяет
                         две метки одного голоса
                       </span>
                     </button>
@@ -1708,8 +1707,8 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
                           : ''}
                       </span>
                       <span className="review-speakers-hint">
-                        нажмите на спикера — под ним карточка его отрывков:
-                        слушайте, правьте метку и комментарий
+                        выберите спикера — под ним откроются его отрывки:
+                        можно послушать и поправить метку или комментарий
                       </span>
                     </div>
                   )}
@@ -1794,7 +1793,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
                                 className="review-merge"
                                 value=""
                                 aria-label={`Объединить ${item.label} с другим спикером`}
-                                title="Один человек размебился на две метки — выбрать, с кем объединить"
+                                title="Один человек попал в две метки — выберите, с кем объединить"
                                 onChange={(event) => {
                                   const target = event.target.value;
                                   if (target !== '') {
@@ -1802,7 +1801,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
                                   }
                                 }}
                               >
-                                <option value="">объединить с…</option>
+                                <option value="">Объединить с…</option>
                                 {reviewSpeakers
                                   .filter((other) => other.label !== item.label)
                                   .map((other) => {
@@ -1819,7 +1818,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
                                   type="button"
                                   className="review-noise"
                                   aria-label={`Пометить все отрывки ${item.label} как шум`}
-                                  title="Это не спикер: реплики прицепятся к соседним спикерам в тексте"
+                                  title="Это не спикер: реплики приписываются соседним спикерам в тексте"
                                   onClick={() => markSpeakerNoise(item.label)}
                                 >
                                   Шум
@@ -1875,7 +1874,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
                                     <select
                                       className="review-select"
                                       value={nowEffective}
-                                      aria-label="Спикер фрагмента"
+                                      aria-label="Спикер отрывка"
                                       onChange={(event) => {
                                         const value = event.target.value;
                                         setReviewEdits((prev) => {
@@ -1960,7 +1959,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
                         <button
                           type="button"
                           className="review-play"
-                          aria-label={`Прослушать фрагмент с ${formatClock(fragment.start_s)}`}
+                          aria-label={`Прослушать отрывок с ${formatClock(fragment.start_s)}`}
                           disabled={audioUrl === null}
                           onClick={() => playFragment(fragment.start_s)}
                         >
@@ -1973,7 +1972,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
                         <select
                           className="review-select"
                           value={effective}
-                          aria-label="Спикер фрагмента"
+                          aria-label="Спикер отрывка"
                           onChange={(event) => {
                             const value = event.target.value;
                             setReviewEdits((prev) => {
@@ -1999,7 +1998,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
                         </select>
                         {edited ? (
                           <span className="review-was">
-                            было: {original === '' ? '—' : original}
+                            Было: {original === '' ? '—' : original}
                           </span>
                         ) : null}
                       </div>

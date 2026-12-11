@@ -116,7 +116,7 @@ class ModelManager:
         """
         with self._lock:
             if model_id in self._downloads:
-                raise ModelError(f"model {model_id} is already being downloaded")
+                raise ModelError(f"Модель {model_id} уже скачивается.")
             self._progress[model_id] = {
                 "value": 0.0,
                 "phase": "Подготовка",
@@ -178,7 +178,7 @@ class ModelManager:
                     raise ModelError("у дополнительного файла нет url/filename")
                 report(
                     0.02 * (index / max(len(extra_files), 1)),
-                    f"Загрузка {extra_name}",
+                    f"Скачивание: {extra_name}",
                 )
                 extra_tmp = target_dir / f"{extra_name}.partial"
                 extra_tmp.unlink(missing_ok=True)
@@ -187,7 +187,7 @@ class ModelManager:
                     extra_tmp,
                     lambda _value, _phase: report(
                         0.01 + 0.02 * (index / max(len(extra_files), 1)),
-                        f"Загрузка {extra_name}",
+                        f"Скачивание: {extra_name}",
                     ),
                 )
                 extra_tmp.replace(target_dir / extra_name)
@@ -265,7 +265,7 @@ class ModelManager:
                 h.update(chunk)
                 read += len(chunk)
                 if total:
-                    notify(0.9 + 0.08 * min(read / total, 1.0), "Проверка суммы")
+                    notify(0.9 + 0.08 * min(read / total, 1.0), "Проверка контрольной суммы")
         return h.hexdigest()
 
     def download_status(self, model_id: str) -> dict[str, Any] | None:
@@ -286,10 +286,10 @@ class ModelManager:
         """Import a model from a local directory/archive (offline)."""
         source = Path(source)
         if not source.exists():
-            raise ModelError(f"источник не найден: {source}")
+            raise ModelError(f"Не найден источник модели: {source}")
         target_dir = self.model_path(model_id)
         if target_dir.exists():
-            raise ModelError(f"модель {model_id} уже установлена")
+            raise ModelError(f"Модель {model_id} уже установлена")
         if source.is_dir():
             shutil.copytree(source, target_dir)
         elif source.is_file() and source.suffix.lower() in {".zip", ".7z"}:
