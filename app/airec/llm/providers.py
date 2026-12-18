@@ -9,6 +9,7 @@ All providers implement :class:`LLMProvider`.  The default provider is
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
@@ -18,6 +19,7 @@ import time
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -716,6 +718,38 @@ def _external_http_error(resp: Any) -> str:
     return detail
 
 
+# Адреса, которые не стоит отправлять через системный прокси: локальные и
+# приватные серверы обычно доступны напрямую, а системный прокси (Hiddify и
+# т.п.) такие адреса либо не маршрутизирует, либо рвёт долгие ответы
+# (наблюдалось: HTTP 502 с пустым телом через ~80 с на каждый запрос).
+_SYSTEM_PROXY_BYPASS_NETWORKS = tuple(
+    ipaddress.ip_network(net)
+    for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")
+)
+
+
+def _host_bypasses_system_proxy(host: str) -> bool:
+    """True, если запросы к ``host`` должны идти напрямую, минуя системный прокси.
+
+    httpx с ``trust_env=True`` подхватывает прокси из переменных окружения, а на
+    Windows — ещё и из реестра (настройки WinINET), которых у пользователя может
+    не быть «в видно»: включённый Hiddify/Clash молча уводит запросы к локальному
+    или Tailscale-серверу в туннель.  Для приватных адресов прокси-обход
+    безопасен (см. тот же фикс для локального движка в 0.4.9).
+    """
+    if host in {"localhost", "::1"}:
+        return True
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if addr.is_loopback or addr.is_link_local:
+        return True
+    if addr.version == 4:
+        return any(addr in net for net in _SYSTEM_PROXY_BYPASS_NETWORKS)
+    return addr.is_private  # IPv6: ULA fc00::/7 и прочие приватные диапазоны
+
+
 class ExternalProvider(LLMProvider):
     """External OpenAI-compatible provider (ollama / openai / YandexGPT / ...).
 
@@ -741,7 +775,16 @@ class ExternalProvider(LLMProvider):
         # Варианты модели внешнего сервера (chat_template_kwargs /
         # reasoning_effort у vLLM) уходят в payload верхним уровнем.
         self.extra_body = dict(extra_body) if extra_body else {}
-        self._client = httpx.Client(base_url=self.base_url, timeout=timeout_s)
+        # Приватный адрес внешнего сервера не должен уходить в системный
+        # прокси: httpx с trust_env=True на Windows подхватывает его из
+        # реестра, и запросы к такому серверу ломаются (см.
+        # _host_bypasses_system_proxy).
+        host = (urlparse(self.base_url).hostname or "").lower()
+        self._client = httpx.Client(
+            base_url=self.base_url,
+            timeout=timeout_s,
+            trust_env=not _host_bypasses_system_proxy(host),
+        )
 
     def close(self) -> None:
         """Release the HTTP connection pool (probe providers are short-lived)."""

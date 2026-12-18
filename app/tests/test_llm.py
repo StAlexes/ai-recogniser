@@ -1231,6 +1231,51 @@ class TestExternalTransientRetry:
             provider.summarize("Текст")
 
 
+class TestExternalProxyBypass:
+    """Приватные внешние серверы не должны уходить в системный прокси.
+
+    httpx с trust_env=True на Windows подхватывает прокси из реестра (WinINET):
+    включённый Hiddify уводит запросы к Tailscale-адресу в туннель, где они
+    висят до таймаута.
+    """
+
+    @staticmethod
+    def _captured_trust_env(
+        monkeypatch: pytest.MonkeyPatch, base_url: str
+    ) -> bool | None:
+        captured: dict[str, bool | None] = {}
+        real_client = providers_mod.httpx.Client
+
+        def spy(*args: Any, **kwargs: Any) -> Any:
+            captured["trust_env"] = kwargs.get("trust_env")
+            return real_client(*args, **kwargs)
+
+        monkeypatch.setattr(providers_mod.httpx, "Client", spy)
+        provider = ExternalProvider(base_url=base_url, model="m")
+        provider.close()
+        return captured["trust_env"]
+
+    def test_tailscale_cgnat_host_bypasses_system_proxy(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert self._captured_trust_env(monkeypatch, "http://100.87.226.34:8817/v1") is False
+
+    def test_lan_host_bypasses_system_proxy(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert self._captured_trust_env(monkeypatch, "http://192.168.1.10:8080/v1") is False
+
+    def test_loopback_bypasses_system_proxy(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert self._captured_trust_env(monkeypatch, "http://127.0.0.1:8000") is False
+
+    def test_public_host_keeps_system_proxy(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert self._captured_trust_env(monkeypatch, "https://api.example.com/v1") is True
+
+
 class TestCheckExternalModelsEndpoint:
     """Эндпоинт «Проверить доступ» (GET /api/v1/llm/external-models)."""
 
