@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Badge,
   Button,
+  Combobox,
   Dropdown,
   Input,
   MessageBar,
@@ -224,6 +225,36 @@ export function SettingsPage({
   const update = (patch: Partial<Settings>): void => {
     setSettings((current) => (current === null ? current : { ...current, ...patch }));
     setSaveResult(null);
+  };
+
+  // Модель саммари помнится на каждого провайдера: при переключении «Где
+  // считать саммари» каждому возвращается его собственное последнее значение,
+  // а не наследуется чужое (GGUF-файл не имеет смысла для внешнего сервера,
+  // как и имя сетевой модели для встроенного движка).
+  const updateLlmModel = (model: string): void => {
+    if (!settings) {
+      return;
+    }
+    update({
+      llm_model: model,
+      llm_model_by_provider: {
+        ...(settings.llm_model_by_provider ?? {}),
+        [settings.llm_provider]: model,
+      },
+    });
+  };
+
+  const handleProviderChange = (next: string): void => {
+    if (!settings || next === settings.llm_provider) {
+      return;
+    }
+    const memory = { ...(settings.llm_model_by_provider ?? {}) };
+    memory[settings.llm_provider] = settings.llm_model;
+    update({
+      llm_provider: next,
+      llm_model_by_provider: memory,
+      llm_model: memory[next] || 'auto',
+    });
   };
 
   // Список Vulkan-адаптеров нужен только при выборе GPU-устройства; запрос
@@ -989,7 +1020,7 @@ export function SettingsPage({
                     selectedOptions={[settings.llm_provider]}
                     onOptionSelect={(_event, data) => {
                       if (data.optionValue !== undefined) {
-                        update({ llm_provider: data.optionValue });
+                        handleProviderChange(data.optionValue);
                       }
                     }}
                   >
@@ -1228,67 +1259,55 @@ export function SettingsPage({
                   {llmModelMismatch ? (
                     <MessageBar intent="warning" className="settings-warning">
                       <MessageBarBody>
-                        В Ollama нет модели с именем файла «{currentLlm}» — запросы будут
-                        возвращать ошибку. Скачанные файлы моделей (например T-lite)
-                        работают с вариантом «На этом компьютере (встроенный движок)».
-                        Для Ollama выберите модель из списка или установите её командой
-                        ollama run t-tech/T-lite-it-2.1.
+                        {settings.llm_provider === 'ollama' ? (
+                          <>
+                            В Ollama нет модели с именем файла «{currentLlm}» — запросы
+                            будут возвращать ошибку. Скачанные файлы моделей (например
+                            T-lite) работают с вариантом «На этом компьютере
+                            (встроенный движок)». Для Ollama выберите модель из списка
+                            или установите её командой ollama run
+                            t-tech/T-lite-it-2.1.
+                          </>
+                        ) : (
+                          <>
+                            «{currentLlm}» — имя локального GGUF-файла, а внешнему
+                            серверу нужно имя модели. Нажмите «Проверить доступ» и
+                            выберите модель из найденных.
+                          </>
+                        )}
                       </MessageBarBody>
                     </MessageBar>
                   ) : null}
                 </div>
                 <div className="settings-control settings-control-model">
                   {isExternalLlm ? (
-                    externalCheck.status === 'ok' &&
-                    (externalCheck.models?.length ?? 0) > 0 ? (
-                      // Найденные после «Проверить доступ» модели выбираются здесь,
-                      // в единственном месте выбора модели — рядом с ручным вводом.
-                      <div className="settings-control-stack">
-                        <Input
-                          className="settings-input-wide"
-                          aria-label="Модель внешнего сервера"
-                          value={settings.llm_model}
-                          placeholder="например bonsai-2.5:27b-mtp"
-                          onChange={(_event, data) => {
-                            update({ llm_model: data.value });
-                          }}
-                        />
-                        <Dropdown
-                          aria-label="Найденные модели сервера"
-                          value={
-                            externalCheck.models?.includes(settings.llm_model)
-                              ? settings.llm_model
-                              : 'Выбрать из найденных'
-                          }
-                          selectedOptions={
-                            externalCheck.models?.includes(settings.llm_model)
-                              ? [settings.llm_model]
-                              : []
-                          }
-                          onOptionSelect={(_event, data) => {
-                            if (data.optionValue !== undefined) {
-                              update({ llm_model: data.optionValue });
-                            }
-                          }}
-                        >
-                          {externalCheck.models?.map((modelId) => (
+                    // Один контрол: свободный Combobox — можно выбрать модель из
+                    // найденных после «Проверить доступ» и можно вписать свою.
+                    <Combobox
+                      className="settings-input-wide"
+                      aria-label="Модель саммари"
+                      freeform
+                      value={settings.llm_model}
+                      selectedOptions={[settings.llm_model]}
+                      placeholder="например bonsai-2.5:27b-mtp"
+                      onOptionSelect={(_event, data) => {
+                        const next = data.optionValue ?? data.optionText ?? '';
+                        if (next) {
+                          updateLlmModel(next);
+                        }
+                      }}
+                      onChange={(event) => {
+                        updateLlmModel(event.target.value);
+                      }}
+                    >
+                      {externalCheck.status === 'ok'
+                        ? (externalCheck.models ?? []).map((modelId) => (
                             <Option key={modelId} value={modelId}>
                               {modelId}
                             </Option>
-                          ))}
-                        </Dropdown>
-                      </div>
-                    ) : (
-                      <Input
-                        className="settings-input-wide"
-                        aria-label="Модель внешнего сервера"
-                        value={settings.llm_model}
-                        placeholder="например bonsai-2.5:27b-mtp"
-                        onChange={(_event, data) => {
-                          update({ llm_model: data.value });
-                        }}
-                      />
-                    )
+                          ))
+                        : null}
+                    </Combobox>
                   ) : (
                     <Dropdown
                       aria-label="Модель саммари"
@@ -1296,7 +1315,7 @@ export function SettingsPage({
                       selectedOptions={[currentLlm]}
                       onOptionSelect={(_event, data) => {
                         if (data.optionValue !== undefined) {
-                          update({ llm_model: data.optionValue });
+                          updateLlmModel(data.optionValue);
                         }
                       }}
                     >

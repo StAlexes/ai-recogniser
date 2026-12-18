@@ -34,6 +34,11 @@ class Settings(BaseModel):
 
     asr_model: str = "gigaam-v3-e2e-ctc"
     llm_model: str = "auto"
+    # Последняя модель на каждого провайдера саммари: при переключении
+    # «Где считать саммари» UI возвращает каждому провайдеру его собственное
+    # значение, а не наследует чужое (GGUF-файл не имеет смысла для внешнего
+    # сервера, как и имя сетевой модели для встроенного движка).
+    llm_model_by_provider: dict[str, str] = Field(default_factory=dict)
     cpu_threads: int = Field(default=0, ge=0, le=256)
     external_llm_base_url: str = "http://127.0.0.1:11434"
     external_llm_api_key: str = ""

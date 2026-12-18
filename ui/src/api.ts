@@ -18,6 +18,8 @@ export interface Settings {
   keep_extracted_audio: boolean;
   asr_model: string;
   llm_model: string;
+  /** Последняя модель на каждого провайдера саммари (возвращает при переключении). */
+  llm_model_by_provider?: Record<string, string>;
   cpu_threads: number;
   external_llm_base_url: string;
   external_llm_api_key: string;
