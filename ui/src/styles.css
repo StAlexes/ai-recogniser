@@ -2208,6 +2208,18 @@ textarea {
   font-size: 12px;
 }
 
+/* Путь данных + «Открыть папку» в одну строку. */
+.data-dir-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.data-dir-row .data-dir-input {
+  flex: 1;
+  min-width: 0;
+}
+
 .data-dir-input input {
   font-family: var(--fontFamilyMonospace, "Cascadia Mono", Consolas, monospace);
   font-size: 12px;

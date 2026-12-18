@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import platform
 import sys
 import time
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from airec import __version__
 from airec.asr.diarization_profiles import load_diarization_profiles
@@ -31,6 +32,22 @@ def health(request: Request) -> dict[str, object]:
         "data_dir": str(paths.data),
         "ui_built": paths.ui.exists(),
     }
+
+
+@router.post("/reveal-data")
+def reveal_data_folder(request: Request) -> dict[str, object]:
+    """Open the data folder in Explorer (local desktop app only)."""
+    paths: AppPaths = request.app.state.paths
+    try:
+        if os.name == "nt":
+            os.startfile(str(paths.data))  # type: ignore[attr-defined]
+        else:
+            raise OSError("Папку можно открыть только в Windows")
+    except OSError as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Не удалось открыть папку: {exc}"
+        ) from exc
+    return {"path": str(paths.data)}
 
 
 @router.get("/diarization-profiles")

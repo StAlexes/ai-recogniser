@@ -365,3 +365,21 @@ def test_glossary_import_xlsx(tmp_path: Path) -> None:
         )
         assert response.status_code == 400
         assert "прочитать" in response.json()["detail"]
+
+
+def test_reveal_data_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from airec.api import system as system_api
+
+    with make_client(tmp_path) as client:
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        opened: list[str] = []
+        monkeypatch.setattr(
+            system_api.os, "startfile", lambda path: opened.append(str(path))
+        )
+
+        response = client.post("/api/v1/reveal-data", headers=headers)
+
+        assert response.status_code == 200
+        # В тестовой конфигурации папка данных — сам tmp_path.
+        assert response.json()["path"] == str(tmp_path)
+        assert opened == [str(tmp_path)]

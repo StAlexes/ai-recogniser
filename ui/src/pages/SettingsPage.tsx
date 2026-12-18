@@ -18,6 +18,7 @@ import {
   BookOpenRegular,
   DismissRegular,
   EditRegular,
+  FolderOpenRegular,
   FolderRegular,
   SettingsRegular,
 } from '@fluentui/react-icons';
@@ -32,6 +33,7 @@ import {
   getModels,
   getSettings,
   putSettings,
+  revealDataFolder,
 } from '../api';
 import type {
   DiarizationProfilesResponse,
@@ -154,6 +156,26 @@ export function SettingsPage({
       // игнорируем
     }
     setPromptEditorOpen(false);
+  };
+
+  // «Открыть папку» рядом с путём данных: сервер открывает Проводник
+  // (локальное приложение); ошибка — в общую плашку настроек.
+  const handleRevealData = async (): Promise<void> => {
+    try {
+      await revealDataFolder();
+    } catch (reason: unknown) {
+      if (reason instanceof AuthError) {
+        onAuthError();
+        return;
+      }
+      setSaveResult({
+        intent: 'error',
+        text:
+          reason instanceof ApiError
+            ? reason.message
+            : 'Не удалось открыть папку данных.',
+      });
+    }
   };
 
   useEffect(() => {
@@ -1547,15 +1569,26 @@ export function SettingsPage({
             <label className="settings-label data-dir-label" htmlFor="data-dir">
               Папка данных
             </label>
-            <Input
-              id="data-dir"
-              className="data-dir-input"
-              readOnly
-              value={health?.data_dir ?? 'Недоступно'}
-              title={health?.data_dir}
-              contentBefore={<FolderRegular />}
-              aria-label="Папка данных"
-            />
+            <div className="data-dir-row">
+              <Input
+                id="data-dir"
+                className="data-dir-input"
+                readOnly
+                value={health?.data_dir ?? 'Недоступно'}
+                title={health?.data_dir}
+                contentBefore={<FolderRegular />}
+                aria-label="Папка данных"
+              />
+              <Button
+                icon={<FolderOpenRegular />}
+                disabled={health === null}
+                onClick={() => {
+                  void handleRevealData();
+                }}
+              >
+                Открыть папку
+              </Button>
+            </div>
           </section>
 
           <section className="settings-card surface" aria-labelledby="settings-models">

@@ -714,6 +714,14 @@ export function revealJobSource(jobId: string): Promise<{ id: string; path: stri
   );
 }
 
+/** Открыть папку данных приложения в Проводнике (локальное приложение). */
+export function revealDataFolder(): Promise<{ path: string }> {
+  return request<{ path: string }>('/api/v1/reveal-data', {
+    method: 'POST',
+    timeoutMs: 15_000,
+  });
+}
+
 /** Queue local files by absolute path (desktop shell only, no upload). */
 export interface AddPathsResponse {
   items: JobDetail[];
