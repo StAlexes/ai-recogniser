@@ -1184,8 +1184,8 @@ export function SettingsPage({
                   <div className="settings-row-text">
                     <span className="settings-label">Проверить доступ</span>
                     <span className="settings-hint">
-                      Запрашивает список моделей у сервера и показывает найденные —
-                      одну из них можно выбрать как модель саммари.
+                      Запрашивает список моделей у сервера; найденные можно
+                      выбрать в пункте «Модель саммари» ниже.
                     </span>
                     {externalCheck.status === 'ok' ? (
                       <MessageBar intent="success" className="settings-warning">
@@ -1203,7 +1203,7 @@ export function SettingsPage({
                       </MessageBar>
                     ) : null}
                   </div>
-                  <div className="settings-control settings-control-model">
+                  <div className="settings-control">
                     <Button
                       icon={<ArrowClockwiseRegular />}
                       disabled={externalCheck.status === 'checking'}
@@ -1211,32 +1211,6 @@ export function SettingsPage({
                     >
                       {externalCheck.status === 'checking' ? 'Проверка…' : 'Проверить'}
                     </Button>
-                    {(externalCheck.models?.length ?? 0) > 0 ? (
-                      <Dropdown
-                        aria-label="Модели сервера"
-                        value={
-                          externalCheck.models?.includes(settings.llm_model)
-                            ? settings.llm_model
-                            : 'Выбрать из найденных'
-                        }
-                        selectedOptions={
-                          externalCheck.models?.includes(settings.llm_model)
-                            ? [settings.llm_model]
-                            : []
-                        }
-                        onOptionSelect={(_event, data) => {
-                          if (data.optionValue !== undefined) {
-                            update({ llm_model: data.optionValue });
-                          }
-                        }}
-                      >
-                        {externalCheck.models?.map((modelId) => (
-                          <Option key={modelId} value={modelId}>
-                            {modelId}
-                          </Option>
-                        ))}
-                      </Dropdown>
-                    ) : null}
                   </div>
                 </div>
               ) : null}
@@ -1265,15 +1239,56 @@ export function SettingsPage({
                 </div>
                 <div className="settings-control settings-control-model">
                   {isExternalLlm ? (
-                    <Input
-                      className="settings-input-wide"
-                      aria-label="Модель внешнего сервера"
-                      value={settings.llm_model}
-                      placeholder="например bonsai-2.5:27b-mtp"
-                      onChange={(_event, data) => {
-                        update({ llm_model: data.value });
-                      }}
-                    />
+                    externalCheck.status === 'ok' &&
+                    (externalCheck.models?.length ?? 0) > 0 ? (
+                      // Найденные после «Проверить доступ» модели выбираются здесь,
+                      // в единственном месте выбора модели — рядом с ручным вводом.
+                      <div className="settings-control-stack">
+                        <Input
+                          className="settings-input-wide"
+                          aria-label="Модель внешнего сервера"
+                          value={settings.llm_model}
+                          placeholder="например bonsai-2.5:27b-mtp"
+                          onChange={(_event, data) => {
+                            update({ llm_model: data.value });
+                          }}
+                        />
+                        <Dropdown
+                          aria-label="Найденные модели сервера"
+                          value={
+                            externalCheck.models?.includes(settings.llm_model)
+                              ? settings.llm_model
+                              : 'Выбрать из найденных'
+                          }
+                          selectedOptions={
+                            externalCheck.models?.includes(settings.llm_model)
+                              ? [settings.llm_model]
+                              : []
+                          }
+                          onOptionSelect={(_event, data) => {
+                            if (data.optionValue !== undefined) {
+                              update({ llm_model: data.optionValue });
+                            }
+                          }}
+                        >
+                          {externalCheck.models?.map((modelId) => (
+                            <Option key={modelId} value={modelId}>
+                              {modelId}
+                            </Option>
+                          ))}
+                        </Dropdown>
+                      </div>
+                    ) : (
+                      <Input
+                        className="settings-input-wide"
+                        aria-label="Модель внешнего сервера"
+                        value={settings.llm_model}
+                        placeholder="например bonsai-2.5:27b-mtp"
+                        onChange={(_event, data) => {
+                          update({ llm_model: data.value });
+                        }}
+                      />
+                    )
                   ) : (
                     <Dropdown
                       aria-label="Модель саммари"

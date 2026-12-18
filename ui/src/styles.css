@@ -2087,6 +2087,15 @@ textarea {
   width: 280px;
 }
 
+/* Контролы в столбик (ручной ввод + выбор из найденных моделей сервера). */
+.settings-control-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+}
+
 .settings-control-rag {
   width: 300px;
   max-width: 100%;
