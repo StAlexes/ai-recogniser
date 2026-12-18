@@ -18,6 +18,7 @@ from airec.llm.providers import (
     LlamaCppProvider,
     LLMContextOverflow,
     LLMError,
+    LLMOutputTruncated,
     _normalize_summary,
     _parse_json_strict,
     _server_cmd,
@@ -245,12 +246,14 @@ class TestProviderSummarizeSignatures:
         provider = LlamaCppProvider(model="whatever.gguf")
         seen: dict[str, object] = {}
 
-        def fake_chat(messages, *, temperature: float = 0.2, response_format=None) -> str:
+        def fake_chat(
+            messages, *, temperature: float = 0.2, response_format=None
+        ) -> tuple[str, str | None]:
             seen["messages"] = messages
             seen["response_format"] = response_format
-            return "Саммари свободным текстом по промпту."
+            return "Саммари свободным текстом по промпту.", "stop"
 
-        monkeypatch.setattr(provider, "_chat", fake_chat)
+        monkeypatch.setattr(provider, "_chat_ex", fake_chat)
         provider._ensure_running = lambda: None  # type: ignore[method-assign]
         result = provider.summarize("Текст", instructions="Мой промпт.")
         # Кастомный промпт: свободный текст, без навязанной схемы.
@@ -546,6 +549,56 @@ class TestResponseFormat:
         assert attempts[1][-1]["role"] == "user"
         assert "не является валидным JSON" in attempts[1][-1]["content"]
 
+    def test_external_truncated_response_raises(self, monkeypatch) -> None:
+        """finish_reason=length не протекает как «валидный» ответ: провайдер
+        бросает LLMOutputTruncated, и map-этап ужимает фрагмент заново."""
+        provider = ExternalProvider(base_url="http://127.0.0.1:11434", model="q")
+
+        def fake_post(url, *, json=None, headers=None, **_kwargs):
+            class _Resp:
+                status_code = 200
+
+                def json(self) -> dict[str, object]:
+                    return {
+                        "choices": [
+                            {
+                                "message": {"content": "## 1. Участники\n- Игорь"},
+                                "finish_reason": "length",
+                            }
+                        ]
+                    }
+
+            return _Resp()
+
+        monkeypatch.setattr(provider._client, "post", fake_post)
+        with pytest.raises(LLMOutputTruncated, match="лимитом генерации"):
+            provider.summarize("Текст", freeform=True)
+
+    def test_llamacpp_truncated_response_raises(self, monkeypatch) -> None:
+        """Локальный провайдер тоже различает естественный конец и обрезку."""
+        provider = LlamaCppProvider(model="whatever.gguf")
+
+        def fake_post(url, *, json=None, **_kwargs):
+            class _Resp:
+                status_code = 200
+
+                def json(self) -> dict[str, object]:
+                    return {
+                        "choices": [
+                            {
+                                "message": {"content": '{"tl_dr": "об"},'},
+                                "finish_reason": "length",
+                            }
+                        ]
+                    }
+
+            return _Resp()
+
+        monkeypatch.setattr(provider._client, "post", fake_post)
+        provider._ensure_running = lambda: None  # type: ignore[method-assign]
+        with pytest.raises(LLMOutputTruncated, match="лимитом генерации"):
+            provider.summarize("Текст")
+
 
 class TestMapPhaseSalvage:
     def test_map_block_failure_does_not_kill_stage(self) -> None:
@@ -611,6 +664,68 @@ class TestOverflowShrinkRetry:
         # Были и переполнившиеся вызовы, и успешные повторные — мельче.
         assert any(len(t) > 3000 for t in calls)
         assert any(0 < len(t) <= 3000 for t in calls)
+
+    def test_map_block_truncated_is_split_and_retried(self) -> None:
+        """Map-блок, оборванный лимитом генерации (finish_reason=length),
+        делится пополам и обрабатывается заново — фрагменты не уходят в
+        reduce обрезанными («в фрагментах остались только Участники»)."""
+        calls: list[str] = []
+
+        class _TruncatingProvider(_FakeProvider):
+            def summarize(
+                self,
+                text: str,
+                *,
+                language: str = "ru",
+                instructions: str = "",
+                freeform: bool | None = None,
+            ) -> dict[str, object]:
+                calls.append(text)
+                if "Фрагмент" in text and len(text) > 3000:
+                    raise LLMOutputTruncated(
+                        "модель оборвала ответ лимитом генерации"
+                    )
+                return super().summarize(
+                    text, language=language, instructions=instructions, freeform=freeform
+                )
+
+        summarizer = Summarizer(_TruncatingProvider())
+        long_text = ". ".join(f"Предложение номер {i} про проект" for i in range(400))
+        result = summarizer.summarize(long_text, ctx_size=4096)
+        assert "tl_dr" in result
+        # Обрезавшиеся вызовы были, и успешные повторные — мельче — тоже.
+        assert any(len(t) > 3000 for t in calls)
+        assert any(0 < len(t) <= 3000 for t in calls)
+
+    def test_final_reduce_truncation_shrinks_and_retries(self) -> None:
+        """Финальный reduce, оборванный лимитом генерации, повторяется на
+        ужатых фрагментах вместо отдачи черновика из сырых кусков."""
+        reduce_calls: list[str] = []
+
+        class _TruncatingReduce(_FakeProvider):
+            def summarize(
+                self,
+                text: str,
+                *,
+                language: str = "ru",
+                instructions: str = "",
+                freeform: bool | None = None,
+            ) -> dict[str, object]:
+                if text.startswith("Ниже несколько"):
+                    reduce_calls.append(text)
+                    if len(reduce_calls) == 1:
+                        raise LLMOutputTruncated("обрыв финального ответа")
+                return {"tl_dr": "итог", "custom": True}
+
+        summarizer = Summarizer(_TruncatingReduce())
+        blocks = ["Фрагмент " + "т" * 1200 for _ in range(3)]
+        result = summarizer._reduce(
+            blocks, language="ru", custom=False, ctx_size=8192
+        )
+        assert result["tl_dr"] == "итог"
+        assert len(reduce_calls) == 2
+        # Повтор шёл на ужатых фрагментах.
+        assert len(reduce_calls[1]) < len(reduce_calls[0])
 
     def test_single_block_overflow_falls_back_to_map(self) -> None:
         """Текст чуть больше бюджета: одиночный вызов переполнился — стадия

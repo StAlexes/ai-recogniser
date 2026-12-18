@@ -29,6 +29,7 @@ from airec.llm.providers import (
     SUMMARY_SCHEMA,
     LLMContextOverflow,
     LLMError,
+    LLMOutputTruncated,
     LLMProvider,
     estimate_tokens,
 )
@@ -45,9 +46,12 @@ MAX_BLOCK_TOKENS = 12000
 # Ниже этого блока не мельчаем даже при крошечном ctx: лучше один чуть
 # переполненный вызов (его подхватит shrink-retry), чем сотни огрызков.
 MIN_BLOCK_TOKENS = 768
-# Резерв на ответ модели: map-блок — короткий абзац, финальный reduce —
-# полный структурированный JSON (решения/задачи/цитаты по длинной встрече).
-MAP_OUTPUT_RESERVE_TOKENS = 512
+# Резерв на ответ модели: map-фрагмент с кастомной инструкцией — целый
+# протокол с разделами и таблицей задач (при 512 контекст кончался после
+# «Участников» и фрагменты уходили в reduce обрезанными), финальный reduce —
+# полный структурированный JSON.  Резерв — эвристика для бюджета блока:
+# недобор ловит shrink-retry по finish_reason=length.
+MAP_OUTPUT_RESERVE_TOKENS = 1280
 FINAL_OUTPUT_RESERVE_TOKENS = 1100
 MIN_BLOCK_CHARS = 1200  # сколько сырого текста берём в запасной путь map-шага
 
@@ -254,9 +258,10 @@ class Summarizer:
     def _map_step(
         self, block: str, index: int, total: int, *, custom: bool, language: str
     ) -> str:
-        """Резюме одного фрагмента; при переполнении контекста — пополам.
+        """Резюме одного фрагмента; при переполнении контекста или обрезке
+        ответа лимитом генерации — пополам.
 
-        Рекурсия ограничена числом предложений в блоке: переполневшая часть
+        Рекурсия ограничена числом предложений в блоке: переполнившая часть
         делится на две и обрабатывается отдельно, результаты склеиваются.
         """
         map_text = (
@@ -274,12 +279,12 @@ class Summarizer:
                 instructions="",
                 freeform=True if custom else None,
             )
-        except LLMContextOverflow:
+        except (LLMContextOverflow, LLMOutputTruncated):
             parts = _split_text_for_retry(block)
             if len(parts) < 2:
                 raise
             log.info(
-                "map block %d overflowed the context; retrying as %d parts",
+                "map block %d overflowed or was truncated; retrying as %d parts",
                 index,
                 len(parts),
             )
@@ -350,30 +355,48 @@ class Summarizer:
                 merged = [m[:limit_chars] for m in merged]
             summaries = merged
 
-        try:
-            return self.provider.summarize(
-                _reduce_prompt(summaries, instructions=self.instructions),
-                language=language,
-                # Промпт уже содержит инструкцию и формат ответа; freeform=True
-                # удерживает свободный режим и для встроенного reduce-текста.
-                instructions="",
-                freeform=True if custom else None,
-            )
-        except LLMError as exc:
-            # Финальный сбой после всех map-работ: отдаём лучший черновик.
-            if len(block_summaries) <= 1:
-                raise
-            log.warning("final reduce failed (%s); salvaging drafts", exc)
-            joined = "\n\n".join(
-                f"[{i + 1}] {s}" for i, s in enumerate(block_summaries)
-            )
-            return {
-                "tl_dr": (
-                    "Саммари собрано из фрагментов (итоговое объединение не "
-                    f"удалось: {exc}):\n\n{joined}"
-                ),
-                "custom": custom,
-            }
+        # Обрезанный финальный ответ (finish_reason=length) — контекст
+        # кончился на середине протокола/JSON: ужимаем фрагменты и повторяем,
+        # прежде чем отдавать черновик из сырых кусков.
+        final_exc: LLMError | None = None
+        for _attempt in range(3):
+            try:
+                return self.provider.summarize(
+                    _reduce_prompt(summaries, instructions=self.instructions),
+                    language=language,
+                    # Промпт уже содержит инструкцию и формат ответа;
+                    # freeform=True удерживает свободный режим и для
+                    # встроенного reduce-текста.
+                    instructions="",
+                    freeform=True if custom else None,
+                )
+            except LLMOutputTruncated as exc:
+                final_exc = exc
+                log.warning(
+                    "final reduce hit the generation limit (attempt %d); "
+                    "shrinking fragments",
+                    _attempt + 1,
+                )
+                keep = max(200, max((len(s) for s in summaries), default=0) // 2)
+                summaries = [s[:keep] for s in summaries]
+            except LLMError as exc:
+                final_exc = exc
+                break
+        # Финальный сбой после всех map-работ: отдаём лучший черновик.
+        assert final_exc is not None  # цикл либо вернул результат, либо заполнил
+        if len(block_summaries) <= 1:
+            raise final_exc
+        log.warning("final reduce failed (%s); salvaging drafts", final_exc)
+        joined = "\n\n".join(
+            f"[{i + 1}] {s}" for i, s in enumerate(block_summaries)
+        )
+        return {
+            "tl_dr": (
+                "Саммари собрано из фрагментов (итоговое объединение не "
+                f"удалось: {final_exc}):\n\n{joined}"
+            ),
+            "custom": custom,
+        }
 
     def _merge_group(
         self,

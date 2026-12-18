@@ -200,6 +200,16 @@ class LLMContextOverflow(LLMError):
     """
 
 
+class LLMOutputTruncated(LLMError):
+    """Ответ модели оборван лимитом генерации (finish_reason=length).
+
+    Симптом «в фрагментах саммари остались только первые разделы»: контекст
+    кончился на середине ответа, и обрезанный текст молча уходил в reduce.
+    Ловится map/reduce-этапами саммари — блок ужимается и обрабатывается
+    заново.
+    """
+
+
 # ---------------------------------------------------------------------- #
 # Оценка числа токенов
 # ---------------------------------------------------------------------- #
@@ -609,13 +619,19 @@ class LlamaCppProvider(LLMProvider):
                 "error": str(exc),
             }
 
-    def _chat(
+    def _chat_ex(
         self,
         messages: list[dict[str, str]],
         *,
         temperature: float = 0.2,
         response_format: dict[str, Any] | None = None,
-    ) -> str:
+    ) -> tuple[str, str | None]:
+        """Post /v1/chat/completions; вернуть (текст, finish_reason).
+
+        *finish_reason* == ``length`` означает, что генерация оборвалась
+        лимитом контекста/токенов, а не закончилась естественно — ответ
+        недописан.
+        """
         self._ensure_running()
         payload: dict[str, Any] = {
             "model": self.model,
@@ -649,7 +665,20 @@ class LlamaCppProvider(LLMProvider):
                 )
             raise LLMError(f"llama-server вернул HTTP {resp.status_code}: {resp.text[:500]}")
         data = resp.json()
-        return data["choices"][0]["message"]["content"]
+        choice = data["choices"][0]
+        return choice["message"]["content"], choice.get("finish_reason")
+
+    def _chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float = 0.2,
+        response_format: dict[str, Any] | None = None,
+    ) -> str:
+        content, _finish_reason = self._chat_ex(
+            messages, temperature=temperature, response_format=response_format
+        )
+        return content
 
     def summarize(
         self,
@@ -666,11 +695,17 @@ class LlamaCppProvider(LLMProvider):
         # физически не позволяет модели оформить саммари разделами/таблицами,
         # поэтому ограничение включается только для встроенного промпта.
         custom = bool(instructions.strip()) or bool(freeform)
-        content = self._chat(
+        content, finish_reason = self._chat_ex(
             messages,
             temperature=0.2,
             response_format=None if custom else _summary_response_format(),
         )
+        if finish_reason == "length":
+            # Ответ оборван лимитом генерации: свободный текст недописан,
+            # JSON невалиден.  Наверху блок ужимают и обрабатывают заново.
+            raise LLMOutputTruncated(
+                "модель оборвала ответ лимитом генерации (finish_reason=length)"
+            )
         if custom:
             # Свободный текст — результат как есть, UI рендерит его без схемы.
             return {"tl_dr": content.strip(), "custom": True}
@@ -842,13 +877,14 @@ class ExternalProvider(LLMProvider):
                 "сервера саммари."
             ) from exc
 
-    def _chat(
+    def _chat_ex(
         self,
         messages: list[dict[str, str]],
         *,
         temperature: float = 0.2,
         response_format: dict[str, Any] | None = None,
-    ) -> str:
+    ) -> tuple[str, str | None]:
+        """Post /v1/chat/completions; вернуть (текст, finish_reason)."""
         payload: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
@@ -898,7 +934,20 @@ class ExternalProvider(LLMProvider):
             else:
                 raise LLMError(_external_http_error(resp))
         data = resp.json()
-        return data["choices"][0]["message"]["content"]
+        choice = data["choices"][0]
+        return choice["message"]["content"], choice.get("finish_reason")
+
+    def _chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float = 0.2,
+        response_format: dict[str, Any] | None = None,
+    ) -> str:
+        content, _finish_reason = self._chat_ex(
+            messages, temperature=temperature, response_format=response_format
+        )
+        return content
 
     def summarize(
         self,
@@ -915,11 +964,17 @@ class ExternalProvider(LLMProvider):
         # оформление из промпта (разделы/таблицы), ограничение — только для
         # встроенного промпта.
         custom = bool(instructions.strip()) or bool(freeform)
-        content = self._chat(
+        content, finish_reason = self._chat_ex(
             messages,
             temperature=0.2,
             response_format=None if custom else _summary_response_format(),
         )
+        if finish_reason == "length":
+            # Ответ оборван лимитом генерации: свободный текст недописан,
+            # JSON невалиден.  Наверху блок ужимают и обрабатывают заново.
+            raise LLMOutputTruncated(
+                "модель оборвала ответ лимитом генерации (finish_reason=length)"
+            )
         if custom:
             # Свободный текст без JSON-ретрая: ответ как есть.
             return {"tl_dr": content.strip(), "custom": True}
