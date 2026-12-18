@@ -1634,6 +1634,15 @@ class JobManager:
             if isinstance(existing, dict) and isinstance(existing.get("speaker_names"), dict)
             else {}
         )
+        previous_corrections = (
+            {
+                c["index"]: c["correct"]
+                for c in existing.get("corrections", [])
+                if isinstance(c, dict) and "index" in c and "correct" in c
+            }
+            if isinstance(existing, dict)
+            else {}
+        )
         report = self._review_report(job, corrections, speaker_names, previous_names)
         report["created_at"] = created_at
         report["updated_at"] = utc_now()
@@ -1653,15 +1662,27 @@ class JobManager:
             len(report["corrections"]),
             len(report["speaker_names"]),
         )
+        corrections_map = {c["index"]: c["correct"] for c in report["corrections"]}
         # Имена и исправления применяются атомарно: текст с диаризацией
         # строится заново из исходной разметки + исправлений (объединения
         # реплик) + имён.  Раньше ветка изменившихся имён пересобирала
         # текст без исправлений — объединённые реплики оставались под
         # старой меткой, и выглядело это как «имена не применились».
+        #
+        # Перегенерация саммари запускается только когда имена или
+        # исправления реально изменились: повторное сохранение без правок
+        # (зашёл в проверку спикеров и вышел) саммари не трогает.  Готовое
+        # саммари при этом не сбрасывается — старый результат виден, пока
+        # идёт перегенерация, и подменяется только готовым новым.
+        changed = (
+            report["speaker_names"] != previous_names
+            or corrections_map != previous_corrections
+        )
         self._apply_speaker_names(
             job_id,
             report["speaker_names"],
-            {c["index"]: c["correct"] for c in report["corrections"]},
+            corrections_map,
+            rerun_summary=changed,
         )
         return report
 
@@ -1670,13 +1691,19 @@ class JobManager:
         job_id: str,
         names: dict[str, str],
         corrections: dict[int, str] | None = None,
+        *,
+        rerun_summary: bool = True,
     ) -> None:
-        """Перерисовать текст с диаризацией под правкой и сбросить саммари.
+        """Перерисовать текст с диаризацией под правкой; саммари не стираем.
 
         Имена и исправления — слой отображения поверх системных меток:
         сегменты не трогаем, но text_speakers, transcript_speakers.txt и
         вход саммаризации меняются.  *corrections* — позиция фрагмента с
         текстом (та же нумерация, что в отчёте проверки) → правильная метка.
+        *rerun_summary=True* ставит готовое саммари на перегенерацию — без
+        сброса: старый результат виден, пока идёт перегенерация, и
+        подменяется только готовым новым.  False — не трогает саммари
+        (правки не меняли вход саммаризации).
         """
         with self._lock:
             current = self._jobs.get(job_id)
@@ -1708,9 +1735,9 @@ class JobManager:
                 speakers_path = self._stage_file_path(job_id, "transcript_speakers.txt")
                 speakers_path.parent.mkdir(parents=True, exist_ok=True)
                 speakers_path.write_text(speakers_text + "\n", encoding="utf-8", newline="\n")
-            if current.summary is not None:
-                # Вход саммаризации изменился — старое саммари устарело.
-                self._invalidate_summary(current)
+            if rerun_summary and current.summary is not None:
+                # Вход саммаризации изменился — перегенерировать.  Готовое
+                # саммари остаётся: сброс только после готовности нового.
                 settings = self._settings()
                 if settings.summarize_enabled and current.text.strip():
                     self._set_stage(
@@ -2392,7 +2419,8 @@ class JobManager:
                 raise ValueError("Саммаризация уже выполняется.")
             self._stop_stage_worker(job_id, "summary")
             if self._summary_runner is None:
-                self._invalidate_summary(job)
+                # Саммари не настроено, но готовый результат не стираем —
+                # пользователь мог просто временно убрать провайдера.
                 self._set_stage(
                     job,
                     "summary",
@@ -2409,7 +2437,10 @@ class JobManager:
                     log.exception("cannot persist missing LLM state for %s", job_id)
                 return job
             token = self._new_stage_token(job_id, "summary")
-            self._invalidate_summary(job)
+            # Готовое саммари не сбрасываем на старте: старый результат
+            # остаётся виден, пока идёт перегенерация, и подменяется только
+            # готовым новым (finish_summary) — при ошибке или отмене он
+            # вообще никуда не девается.
             self._set_stage(
                 job,
                 "summary",

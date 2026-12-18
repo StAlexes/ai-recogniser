@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -462,6 +465,85 @@ def test_review_noise_mark_reaches_text(
     assert lines[0].endswith("Фрагмент один Фрагмент два")
     assert "Фрагмент три" in lines[1]
     assert "Шум" not in text
+
+
+def test_review_save_keeps_summary(tmp_path: Path) -> None:
+    """Сохранение проверки спикеров не уничтожает готовое саммари.
+
+    Без правок саммари не трогается вовсе (перегенерации нет).  При
+    изменении имён готовый результат остаётся виден, пока идёт
+    перегенерация, и подменяется только готовым новым; при ошибке или
+    отмене перегенерации старое саммари вообще никуда не девается.
+    Текст с диаризацией при этом перестраивается под новые имена.
+    """
+    paths = paths_for(tmp_path)
+    make_done_job(tmp_path, paths)
+    app = create_app(
+        settings=Settings(summarize_enabled=True),
+        paths=paths,
+        token=TOKEN,
+        auth_enabled=True,
+        port=12345,
+    )
+    with TestClient(app) as test_client:
+        job_id = "20260101-000000-review1"
+        url = f"/api/v1/jobs/{job_id}/review"
+        manager = test_client.app.state.jobs
+
+        calls: list[str] = []
+        release = threading.Event()
+
+        def fake_runner(job: str, progress: Any) -> dict[str, Any]:
+            calls.append(job)
+            release.wait(timeout=5)
+            return {"key_points": ["новое саммари"]}
+
+        manager.set_summary_runner(fake_runner)
+
+        # Первое сохранение фиксирует отчёт (правок нет).
+        payload = {"corrections": [], "speaker_names": {}}
+        assert test_client.put(url, headers=HEADERS, json=payload).status_code == 200
+
+        # Появилось готовое саммари (суммаризация отработала после проверки).
+        with manager._lock:
+            job = manager._jobs[job_id]
+            job.summary = {"key_points": ["пункт"]}
+            job.summary_text = "Готовое саммари"
+            job.stages["summary"].update(status="done", phase="Готово", progress=1.0)
+
+        # Тот же отчёт сохраняется повторно (вышел из проверки, ничего не
+        # меняя): саммари на месте, перегенерация не запускалась.
+        assert test_client.put(url, headers=HEADERS, json=payload).status_code == 200
+        detail = test_client.get(f"/api/v1/jobs/{job_id}", headers=HEADERS).json()
+        assert detail["summary"] == {"key_points": ["пункт"]}
+        assert detail["summary_text"] == "Готовое саммари"
+        assert detail["stages"]["summary"]["status"] == "done"
+        assert calls == []
+
+        # Изменившиеся имена: текст перестраивается, саммари остаётся, пока
+        # идёт перегенерация.
+        changed = test_client.put(
+            url,
+            headers=HEADERS,
+            json={"corrections": [], "speaker_names": {"Спикер 1": "Елена"}},
+        )
+        assert changed.status_code == 200
+        detail = test_client.get(f"/api/v1/jobs/{job_id}", headers=HEADERS).json()
+        assert "Елена:" in detail["text_speakers"]
+        assert calls == [job_id]  # перегенерация запущена именно изменением
+        assert detail["summary"] == {"key_points": ["пункт"]}  # старое видно
+        assert detail["stages"]["summary"]["status"] == "running"
+
+        # Перегенерация завершилась — только теперь саммари подменяется.
+        release.set()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            detail = test_client.get(f"/api/v1/jobs/{job_id}", headers=HEADERS).json()
+            if detail["stages"]["summary"]["status"] == "done":
+                break
+            time.sleep(0.05)
+        assert detail["stages"]["summary"]["status"] == "done"
+        assert detail["summary"] == {"key_points": ["новое саммари"]}
 
 
 def test_review_reset_on_diarization_restart(
