@@ -2396,23 +2396,6 @@ textarea {
   padding-bottom: 12px;
 }
 
-.about-close {
-  margin-left: auto;
-  display: inline-grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--colorNeutralForeground2, var(--text-2));
-  cursor: pointer;
-}
-.about-close:hover {
-  background: var(--colorNeutralBackground2, #f3f3f3);
-}
-
 .about-name {
   color: var(--colorNeutralForeground1, var(--text-1));
   font-size: 13.5px;

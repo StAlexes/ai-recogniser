@@ -6,13 +6,12 @@ import {
 } from '@fluentui/react-components';
 import {
   BookOpenRegular,
-  DismissRegular,
   DoorRegular,
   InfoRegular,
   ListRegular,
   SettingsRegular,
 } from '@fluentui/react-icons';
-import { hasDesktopBridge, minimizeToTray, quitApp } from '../desktop';
+import { hasDesktopBridge, quitApp } from '../desktop';
 import { StatusDot } from './StatusDot';
 
 export type PageKey = 'queue' | 'glossary' | 'settings' | 'models';
@@ -109,19 +108,6 @@ export function Sidebar({
               <div className="about-name">AI Recogniser</div>
               <div className="about-note">Локальное распознавание</div>
             </div>
-            {desktop ? (
-              <button
-                type="button"
-                className="about-close"
-                aria-label="Свернуть в трей"
-                title="Свернуть в трей"
-                onClick={() => {
-                  minimizeToTray();
-                }}
-              >
-                <DismissRegular fontSize={16} aria-hidden="true" />
-              </button>
-            ) : null}
           </div>
 
           {desktop ? (
