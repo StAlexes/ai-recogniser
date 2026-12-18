@@ -1035,8 +1035,38 @@ textarea {
   margin: 14px 16px 16px;
 }
 
-.review-audio {
+/* Кастомная панель плеера вместо системных controls: фиксированная высота —
+   интерфейс не прыгает при загрузке метаданных, часы не меняют ширину. */
+.review-player {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   width: 100%;
+  min-height: 36px;
+}
+
+.review-play-main {
+  flex: none;
+  padding: 4px;
+}
+
+.review-clock {
+  flex: none;
+  min-width: 104px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--colorNeutralForeground2);
+  white-space: nowrap;
+}
+
+.review-seek {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Скрытый движок воспроизведения под кастомной панелью. */
+.review-audio {
+  display: none;
 }
 
 .review-hint {

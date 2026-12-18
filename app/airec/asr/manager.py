@@ -29,7 +29,12 @@ from pathlib import Path
 from typing import Any
 
 from airec.asr import ffmpeg_runtime
-from airec.asr.audio import SUPPORTED_EXTENSIONS, AudioError, wav_duration
+from airec.asr.audio import (
+    SUPPORTED_EXTENSIONS,
+    AudioError,
+    encode_review_mp3,
+    wav_duration,
+)
 from airec.asr.diarization import DiarizationCancelled, DiarizationError
 from airec.asr.diarization_profiles import (
     DiarizationProfiles,
@@ -1381,6 +1386,11 @@ class JobManager:
                 self._start_summary(job_id, auto=True)
             if not settings.keep_extracted_audio:
                 self._cleanup_source(work_dir)
+            # Компактный MP3 для прослушивания в проверке спикеров: оригинал —
+            # часто видеофайл на сотни мегабайт или контейнер, который WebView2
+            # не проигрывает.  Кодирование уходит в фоне относительно этапов —
+            # диаризация/саммари уже запущены выше и не ждут его.
+            self._make_review_audio(job_id, source, ffmpeg)
         except JobCancelled:
             log.info("job %s stopped after cancellation", job_id)
             self._cleanup_source(work_dir)
@@ -1490,6 +1500,44 @@ class JobManager:
                 return None
             path = Path(job.result_file)
             return path if path.is_file() else None
+
+    def _review_audio_path(self, job_id: str) -> Path:
+        return self._job_dir(job_id) / "review.mp3"
+
+    def _make_review_audio(self, job_id: str, source: Path, ffmpeg: str | None) -> None:
+        """Encode the compact MP3 for the review player.
+
+        Best effort: any failure (no ffmpeg, exotic input, disk error) is
+        logged and the player falls back to the original file.
+        """
+        try:
+            encode_review_mp3(source, self._review_audio_path(job_id), ffmpeg=ffmpeg)
+        except Exception:
+            log.exception("cannot encode review audio for %s", job_id)
+
+    def ensure_review_audio(self, job_id: str) -> Path | None:
+        """Return the review MP3, encoding it on demand for older jobs.
+
+        Jobs recognised before the review player existed have no MP3 yet; the
+        first open of the review mode converts once and the copy is cached in
+        the job's results folder.  ``None`` means "serve the original file".
+        """
+        path = self._review_audio_path(job_id)
+        if path.is_file():
+            return path
+        if self.get(job_id) is None:
+            return None
+        try:
+            source = self.source_file(job_id)
+        except FileNotFoundError:
+            return None
+        try:
+            ffmpeg = self._resolve_ffmpeg(source)
+        except AudioError:
+            log.exception("cannot resolve ffmpeg for review audio of %s", job_id)
+            return None
+        self._make_review_audio(job_id, source, ffmpeg)
+        return path if path.is_file() else None
 
     def export_result(
         self, job_id: str, format: str, view: str | None = None

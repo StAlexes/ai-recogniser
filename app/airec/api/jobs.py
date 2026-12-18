@@ -271,14 +271,21 @@ def put_review(
 
 @router.get("/{job_id}/audio")
 def get_job_audio(request: Request, job_id: str) -> FileResponse:
-    """Serve the original file for playback in the review mode.
+    """Serve audio for playback in the review mode.
 
-    Starlette's FileResponse honours Range requests, so the browser can seek
-    in long recordings.
+    Prefers the compact mono MP3 copy the manager prepares after recognition
+    (and builds on demand for older jobs): it loads fast and plays in WebView2
+    for every input format, including wmv/mkv/avi.  Falls back to the original
+    file — for exotic inputs without ffmpeg the browser may be unable to play
+    it, same as before.  Starlette's FileResponse honours Range requests, so
+    the browser can seek in long recordings.
     """
     manager = _manager(request)
     if manager.get(job_id) is None:
         raise HTTPException(status_code=404, detail="Задача не найдена.")
+    review = manager.ensure_review_audio(job_id)
+    if review is not None:
+        return FileResponse(review, media_type="audio/mpeg")
     try:
         source = manager.source_file(job_id)
     except FileNotFoundError as exc:

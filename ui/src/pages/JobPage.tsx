@@ -9,6 +9,7 @@ import {
   MessageBarBody,
   Option,
   ProgressBar,
+  Slider,
   Spinner,
   Textarea,
 } from '@fluentui/react-components';
@@ -91,19 +92,6 @@ const RESULT_LABELS: Record<ResultView, string> = {
  * В тексте с диаризацией прицепляется к ближайшему соседнему спикеру
  * (правило совпадает с серверным export_txt). */
 const NOISE_LABEL = 'Шум';
-
-/** Форматы, которые WebView2 (Chromium) воспроизводит без конвертации. */
-const PLAYABLE_AUDIO = new Set([
-  'mp3',
-  'm4a',
-  'mp4',
-  'wav',
-  'ogg',
-  'opus',
-  'flac',
-  'webm',
-  'mov',
-]);
 
 interface JobPageProps {
   jobId: string;
@@ -329,7 +317,6 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
   );
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const audioFormat = job?.audio_format ?? '';
   // Панель спикеров сворачивается: по умолчанию сложена, чтобы список
   // фрагментов получал почти всё место.
   const [speakersOpen, setSpeakersOpen] = useState(false);
@@ -352,6 +339,14 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
     positions: number[];
     cursor: number;
   } | null>(null);
+  // Диапазон одиночного фрагмента: играем до его конца и останавливаемся.
+  // Пока активен плейлист спикера, диапазон не действует — цепочкой отрывков
+  // управляет плейлист.
+  const playRangeRef = useRef<{ start: number; end: number } | null>(null);
+  // Состояние кастомного плеера: позиция/длительность для ползунка и часов.
+  const [playerCurrent, setPlayerCurrent] = useState(0);
+  const [playerDuration, setPlayerDuration] = useState(0);
+  const [playerPlaying, setPlayerPlaying] = useState(false);
   const reviewListRef = useRef<HTMLUListElement | null>(null);
   // Какие ошибки этапов уже показаны верхним уведомлением — чтобы опрос не
   // дублировал одну и ту же плашку каждые пару секунд.
@@ -620,16 +615,18 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
   }, [reviewFragments, reviewEdits]);
 
   // Аудио для прослушивания: Blob с токеном в заголовке → objectURL.
-  // При выходе из режима или смене задачи ссылка освобождается.
+  // Сервер отдаёт компактный MP3 (конвертирует при необходимости), поэтому
+  // плеер работает для любого исходного формата.  При выходе из режима или
+  // смены задачи ссылка освобождается.
   useEffect(() => {
     if (!reviewMode || jobId === '') {
       setAudioUrl(null);
       return;
     }
-    if (!PLAYABLE_AUDIO.has(audioFormat.toLowerCase())) {
-      setAudioUrl(null);
-      return;
-    }
+    playRangeRef.current = null;
+    setPlayerCurrent(0);
+    setPlayerDuration(0);
+    setPlayerPlaying(false);
     let revoked = false;
     let objectUrl: string | null = null;
     const load = async (): Promise<void> => {
@@ -656,7 +653,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [reviewMode, jobId, audioFormat, onAuthError]);
+  }, [reviewMode, jobId, onAuthError]);
 
   // Список спикеров для панели имён: эффективные метки (с учётом правок),
   // для каждого — позиции его отрывков по времени; ▶ в панели играет все
@@ -861,16 +858,44 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
     setPlaylist(null);
   }, []);
 
-  const playFragment = (startS: number): void => {
+  const playFragment = (startS: number, endS?: number): void => {
     const audio = audioRef.current;
     if (audio === null) {
       return;
     }
     // Одиночный фрагмент снимает перескок по отрывкам спикера.
     stopPlaylist();
+    // Фрагмент с концом играет до своего конца и останавливается; вызовы из
+    // плейлиста спикера передают только начало — цепочкой управляет плейлист.
+    playRangeRef.current = endS === undefined ? null : { start: startS, end: endS };
     // Небольшой отступ влево: услышать начало слова, а не его середину.
     audio.currentTime = Math.max(0, startS - 0.2);
     void audio.play().catch(() => undefined);
+  };
+
+  // Кнопка плеера: играет весь файл; пользовательское управление снимает
+  // диапазон фрагмента.
+  const togglePlayAll = (): void => {
+    const audio = audioRef.current;
+    if (audio === null) {
+      return;
+    }
+    if (audio.paused) {
+      playRangeRef.current = null;
+      void audio.play().catch(() => undefined);
+    } else {
+      audio.pause();
+    }
+  };
+
+  const seekPlayer = (value: number): void => {
+    const audio = audioRef.current;
+    if (audio === null) {
+      return;
+    }
+    playRangeRef.current = null;
+    audio.currentTime = value;
+    setPlayerCurrent(value);
   };
 
   // Текущая плашка сфокусированного участника: запомненная позиция, а если
@@ -973,12 +998,22 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
     }
   };
 
-  // Плейлист спикера: по окончании отрывка плеер прыгает к следующему
-  // отрывку того же спикера; на конце списка или ручной паузе — стоп.
+  // Плеер: позиция обновляет ползунок; плейлист спикера по окончании отрывка
+  // прыгает к следующему отрывку того же спикера (на конце списка — стоп);
+  // одиночный фрагмент останавливается на своём конце.
   const handleAudioTimeUpdate = (): void => {
-    const active = playlistRef.current;
     const audio = audioRef.current;
-    if (active === null || audio === null) {
+    if (audio === null) {
+      return;
+    }
+    setPlayerCurrent(audio.currentTime);
+    const active = playlistRef.current;
+    if (active === null) {
+      const range = playRangeRef.current;
+      if (range !== null && audio.currentTime >= range.end - 0.05) {
+        // Конец фрагмента: пауза, обработчик onPause снимет диапазон.
+        audio.pause();
+      }
       return;
     }
     const position = active.positions[active.cursor];
@@ -1008,7 +1043,9 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
   };
 
   const handleAudioPause = (): void => {
-    // Любая пауза (в том числе кнопкой плеера) снимает перескок.
+    // Любая пауза (кнопкой плеера, концом фрагмента или концом плейлиста)
+    // снимает и перескок по спикеру, и диапазон фрагмента.
+    playRangeRef.current = null;
     if (playlistRef.current !== null) {
       stopPlaylist();
     }
@@ -1736,19 +1773,58 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
           ) : reviewMode && view === 'diarization' ? (
             <div className="review-pane">
               {audioUrl !== null ? (
-                <audio
-                  ref={audioRef}
-                  className="review-audio"
-                  controls
-                  preload="metadata"
-                  src={audioUrl}
-                  onTimeUpdate={handleAudioTimeUpdate}
-                  onPause={handleAudioPause}
-                />
+                <div className="review-player">
+                  <button
+                    type="button"
+                    className="review-play review-play-main"
+                    aria-label={playerPlaying ? 'Пауза' : 'Воспроизвести запись'}
+                    onClick={togglePlayAll}
+                  >
+                    {playerPlaying ? <PauseRegular /> : <PlayRegular />}
+                  </button>
+                  <span className="review-clock">
+                    {formatClock(playerCurrent)}
+                    {' / '}
+                    {playerDuration > 0 ? formatClock(playerDuration) : '—:—'}
+                  </span>
+                  <Slider
+                    className="review-seek"
+                    min={0}
+                    max={playerDuration > 0 ? playerDuration : 1}
+                    step={0.1}
+                    value={Math.min(playerCurrent, playerDuration > 0 ? playerDuration : 1)}
+                    disabled={playerDuration === 0}
+                    onChange={(_event, data) => {
+                      seekPlayer(data.value);
+                    }}
+                    aria-label="Позиция воспроизведения"
+                  />
+                  {/* Скрытый движок воспроизведения: управляется панелью выше. */}
+                  <audio
+                    ref={audioRef}
+                    className="review-audio"
+                    preload="metadata"
+                    src={audioUrl}
+                    onTimeUpdate={handleAudioTimeUpdate}
+                    onLoadedMetadata={() => {
+                      const engine = audioRef.current;
+                      if (engine !== null && Number.isFinite(engine.duration)) {
+                        setPlayerDuration(engine.duration);
+                      }
+                    }}
+                    onPlay={() => {
+                      setPlayerPlaying(true);
+                    }}
+                    onPause={handleAudioPause}
+                    onError={() => {
+                      // Формат не проигрался (запасной путь без конвертации).
+                      setAudioUrl(null);
+                    }}
+                  />
+                </div>
               ) : (
                 <p className="review-hint">
-                  Прослушивание недоступно для этого формата — сверяйтесь по
-                  времени и тексту.
+                  Прослушивание недоступно — сверяйтесь по времени и тексту.
                 </p>
               )}
               <div className="review-toolbar">
@@ -2086,7 +2162,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
                           className="review-play"
                           aria-label={`Прослушать отрывок с ${formatClock(fragment.start_s)}`}
                           disabled={audioUrl === null}
-                          onClick={() => playFragment(fragment.start_s)}
+                          onClick={() => playFragment(fragment.start_s, fragment.end_s)}
                         >
                           <PlayRegular />
                         </button>

@@ -382,3 +382,45 @@ def test_download_does_not_retry_http_status(
 
     assert calls == 1
     assert "HTTP 404" in str(exc_info.value)
+
+
+# --------------------------------------------------------------------------- #
+# Компактный MP3 для плеера проверки спикеров
+# --------------------------------------------------------------------------- #
+def test_encode_review_mp3_runs_expected_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from airec.asr import audio as audio_module
+
+    captured: dict[str, list[str]] = {}
+
+    def fake_run(command: list[str]) -> None:
+        captured["command"] = list(command)
+        Path(command[-1]).write_bytes(b"mp3-bytes")
+
+    monkeypatch.setattr(audio_module, "_run_ffmpeg", fake_run)
+    destination = tmp_path / "sub" / "review.mp3"
+
+    result = audio_module.encode_review_mp3(
+        Path("in.wmv"), destination, ffmpeg=r"C:\tools\ffmpeg.exe"
+    )
+
+    assert result == destination
+    assert destination.is_file()
+    command = captured["command"]
+    assert command[0] == r"C:\tools\ffmpeg.exe"
+    # Видео отбрасывается, звук — моно MP3 через libmp3lame.
+    assert "-vn" in command
+    assert command[command.index("-ac") + 1] == "1"
+    assert command[command.index("-c:a") + 1] == "libmp3lame"
+    assert command[-1] == str(destination)
+
+
+def test_encode_review_mp3_requires_ffmpeg(tmp_path: Path) -> None:
+    from airec.asr import audio as audio_module
+    from airec.asr.audio import AudioError
+
+    with pytest.raises(AudioError):
+        audio_module.encode_review_mp3(
+            Path("in.wav"), tmp_path / "review.mp3", ffmpeg=None
+        )

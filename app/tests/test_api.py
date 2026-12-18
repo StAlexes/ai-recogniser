@@ -203,6 +203,36 @@ def test_job_result_endpoints_require_ready_job(tmp_path: Path) -> None:
         assert client.get("/api/v1/jobs/missing/result", headers=headers).status_code == 404
 
 
+def test_job_audio_prefers_review_mp3(tmp_path: Path) -> None:
+    with make_client(tmp_path) as client:
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        upload = client.post(
+            "/api/v1/jobs",
+            headers=headers,
+            files={"file": ("meeting.wav", b"RIFF....WAVEfmt ", "audio/wav")},
+        )
+        assert upload.status_code == 202
+        job_id = upload.json()["id"]
+        manager = client.app.state.jobs
+        # Без конвертации (ffmpeg=None) кодирование падает — тест детерминирован.
+        manager._resolve_ffmpeg = lambda source, progress=None, cancel=None: None
+
+        # Запасной путь: MP3 ещё нет — отдаётся оригинал.
+        fallback = client.get(f"/api/v1/jobs/{job_id}/audio", headers=headers)
+        assert fallback.status_code == 200
+        assert fallback.headers["content-type"].startswith("audio/wav")
+        assert fallback.content == b"RIFF....WAVEfmt "
+
+        # Готовый MP3 (создан после распознавания или лениво) — приоритет.
+        review = manager._review_audio_path(job_id)
+        review.parent.mkdir(parents=True, exist_ok=True)
+        review.write_bytes(b"ID3 review mp3")
+        response = client.get(f"/api/v1/jobs/{job_id}/audio", headers=headers)
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("audio/mpeg")
+        assert response.content == b"ID3 review mp3"
+
+
 def test_models_catalog(tmp_path: Path) -> None:
     with make_client(tmp_path) as client:
         response = client.get("/api/v1/models", headers={"Authorization": f"Bearer {TOKEN}"})

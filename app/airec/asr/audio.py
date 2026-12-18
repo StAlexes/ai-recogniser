@@ -36,6 +36,10 @@ SUPPORTED_EXTENSIONS = {
 FFMPEG_TIMEOUT_S = 30 * 60
 CREATE_NO_WINDOW = 0x08000000
 
+# Bitrate of the compact mono MP3 served to the review player.  Speech stays
+# intelligible, an hour-long recording lands around 40 MB instead of hundreds.
+REVIEW_AUDIO_BITRATE = "96k"
+
 
 class AudioError(RuntimeError):
     """The input cannot be converted into a readable WAV file."""
@@ -123,6 +127,45 @@ def prepare_wav(
     if not destination.is_file() or destination.stat().st_size <= 44:
         raise AudioError("ffmpeg создал пустой WAV: в файле нет звуковой дорожки.")
     return destination, wav_duration(destination)
+
+
+def encode_review_mp3(source: Path, destination: Path, *, ffmpeg: str | None) -> Path:
+    """Encode a compact mono MP3 copy for the speaker-review player.
+
+    The original file is often a video (hundreds of megabytes) or a container
+    WebView2 cannot play at all (wmv, mkv, avi).  A mono MP3 copy loads fast
+    and plays everywhere.  The bundled LGPL ffmpeg ships libmp3lame, so no
+    extra runtime is required.
+    """
+    if ffmpeg is None:
+        raise AudioError(
+            "Для подготовки аудио проверки нужен ffmpeg. Приложение скачивает "
+            "его автоматически при первом не-WAV файле; проверьте подключение "
+            "к сети или положите ffmpeg.exe в папку bin рядом с программой."
+        )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    command = [
+        ffmpeg,
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-i",
+        str(source),
+        "-vn",
+        "-ac",
+        "1",
+        "-b:a",
+        REVIEW_AUDIO_BITRATE,
+        "-c:a",
+        "libmp3lame",
+        str(destination),
+    ]
+    _run_ffmpeg(command)
+    if not destination.is_file() or destination.stat().st_size <= 0:
+        raise AudioError("ffmpeg не смог подготовить MP3: в файле нет звуковой дорожки.")
+    return destination
 
 
 def read_pcm16_mono(path: Path, *, sample_rate: int = 16_000) -> Any:

@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from airec.api.app import create_app
+from airec.asr import manager as manager_module
 from airec.asr.manager import Job, JobManager, JobValidationError
 from airec.asr.service import TranscriptionResult
 from airec.asr.vad import SpeechSegment
@@ -1157,4 +1158,59 @@ def test_duration_known_before_recognition(tmp_path: Path) -> None:
     assert abs(current.duration_s - 1.0) < 0.05
     # Задача по-прежнему ждёт запуска: проб длительности ничего не стартовал.
     assert current.status == "queued"
+    manager.shutdown()
+
+
+def test_manager_creates_review_audio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # После распознавания готовится компактный MP3 для плеера проверки.
+    paths = paths_for(tmp_path)
+    manager = JobManager(paths, lambda: Settings(), transcriber=fake_transcriber)
+    encoded: list[Path] = []
+
+    def fake_encode(source: Path, destination: Path, *, ffmpeg: str | None) -> Path:
+        encoded.append(destination)
+        destination.write_bytes(b"mp3")
+        return destination
+
+    monkeypatch.setattr(manager_module, "encode_review_mp3", fake_encode)
+    upload = tmp_path / "meeting.wav"
+    upload.write_bytes(b"RIFF....WAVEfmt ")
+
+    job = manager.submit(upload, "meeting.wav", "gigaam-v3-e2e-ctc")
+    finished = wait_done(manager, job.id)
+
+    assert finished.status == "done"
+    # Кодирование уходит после отметки "done" (параллельно диаризации) —
+    # ждём его завершения, а не полагаемся на мгновенность.
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline and not encoded:
+        time.sleep(0.02)
+    assert encoded == [paths.results / job.id / "review.mp3"]
+    assert encoded[0].is_file()
+    manager.shutdown()
+
+
+def test_manager_review_audio_failure_is_not_fatal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from airec.asr.audio import AudioError
+
+    paths = paths_for(tmp_path)
+    manager = JobManager(paths, lambda: Settings(), transcriber=fake_transcriber)
+
+    def bad_encode(source: Path, destination: Path, *, ffmpeg: str | None) -> Path:
+        raise AudioError("ffmpeg сломался")
+
+    monkeypatch.setattr(manager_module, "encode_review_mp3", bad_encode)
+    upload = tmp_path / "meeting.wav"
+    upload.write_bytes(b"RIFF....WAVEfmt ")
+
+    job = manager.submit(upload, "meeting.wav", "gigaam-v3-e2e-ctc")
+    finished = wait_done(manager, job.id)
+
+    # Ошибка кодирования не валит задачу — плеер уйдёт в запасной путь.
+    assert finished.status == "done"
+    assert not (paths.results / job.id / "review.mp3").is_file()
     manager.shutdown()
