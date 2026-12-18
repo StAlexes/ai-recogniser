@@ -2068,6 +2068,9 @@ textarea {
   flex-direction: column;
   gap: 14px;
   max-width: 780px;
+  /* Колонка настроек центрируется в пространстве между сайдбаром и правым
+     краем: на широком окне не остаётся пустой ямы справа. */
+  margin-inline: auto;
 }
 
 .settings-message {
