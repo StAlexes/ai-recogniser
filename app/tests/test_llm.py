@@ -600,6 +600,84 @@ class TestResponseFormat:
             provider.summarize("Текст")
 
 
+class TestContextDetection:
+    def _provider_with_models(
+        self, monkeypatch: Any, payload: Any, model: str = "qwen4-35b-ru"
+    ) -> ExternalProvider:
+        provider = ExternalProvider(base_url="http://127.0.0.1:11434", model=model)
+
+        class _Resp:
+            status_code = 200
+
+            def json(self) -> Any:
+                return payload
+
+        def fake_get(url, *, timeout=None, **_kwargs):
+            return _Resp()
+
+        monkeypatch.setattr(provider._client, "get", fake_get)
+        return provider
+
+    def test_reads_llamaswap_meta_for_unloaded_model(self, monkeypatch) -> None:
+        """Выгруженная модель отдаёт контекст в meta.llamaswap.context_length.
+
+        Раньше у выгруженных моделей метаданные были пустыми, клиент держал
+        устаревший ручной ctx (4096 при реальных 131072) и резал транскрипт
+        на мелкие фрагменты.
+        """
+        provider = self._provider_with_models(
+            monkeypatch,
+            {
+                "object": "list",
+                "data": [
+                    {
+                        "id": "qwen4-35b-ru",
+                        "meta": {"llamaswap": {"context_length": 131072}},
+                    },
+                ],
+            },
+        )
+        assert provider.detect_context_length() == 131072
+
+    def test_reads_direct_context_fields(self, monkeypatch) -> None:
+        provider = self._provider_with_models(
+            monkeypatch,
+            {"data": [{"id": "m", "context_length": 8192, "context_window": 4096}]},
+            model="m",
+        )
+        # Прямое поле сильнее вторичного context_window.
+        assert provider.detect_context_length() == 8192
+
+    def test_unknown_model_or_garbage_returns_none(self, monkeypatch) -> None:
+        provider = self._provider_with_models(
+            monkeypatch,
+            {"data": [{"id": "other", "context_length": "много"}]},
+        )
+        assert provider.detect_context_length() is None
+
+    def test_effective_ctx_prefers_server_metadata(self) -> None:
+        class _Detected:
+            @staticmethod
+            def detect_context_length() -> int | None:
+                return 131072
+
+        settings = Settings(llm_ctx_size=4096, llm_model="qwen4-35b-ru")
+        assert llm_api._effective_ctx_size(_Detected(), settings) == 131072
+
+    def test_effective_ctx_falls_back_to_settings(self) -> None:
+        class _Silent:
+            @staticmethod
+            def detect_context_length() -> int | None:
+                return None
+
+        class _Plain:
+            pass
+
+        settings = Settings(llm_ctx_size=4096)
+        assert llm_api._effective_ctx_size(_Silent(), settings) == 4096
+        assert llm_api._effective_ctx_size(_Plain(), settings) == 4096
+
+
 class TestMapPhaseSalvage:
     def test_map_block_failure_does_not_kill_stage(self) -> None:
         # Фрагмент с ошибкой превращается в сырой текст, reduce всё равно

@@ -825,6 +825,54 @@ class ExternalProvider(LLMProvider):
         """Release the HTTP connection pool (probe providers are short-lived)."""
         self._client.close()
 
+    def detect_context_length(self) -> int | None:
+        """Реальный контекст модели по метаданным сервера (/v1/models).
+
+        llama-swap отдаёт context_length на каждой модели, в том числе для
+        выгруженной (``meta.llamaswap.context_length`` — раньше у выгруженных
+        моделей поля были пустыми, поэтому метаданным нельзя было доверять и
+        их кэшировали).  Перечитывается при каждом запуске саммари; None —
+        сервер ничего не сообщил (старый Ollama и т.п.): наверху используется
+        ручная настройка «Размер контекста».
+        """
+
+        def _pick(entry: Any) -> int | None:
+            if not isinstance(entry, dict):
+                return None
+            meta = entry.get("meta")
+            swap = meta.get("llamaswap") if isinstance(meta, dict) else None
+            for value in (
+                entry.get("context_length"),
+                entry.get("context_window"),
+                swap.get("context_length") if isinstance(swap, dict) else None,
+            ):
+                try:
+                    parsed = int(value)
+                except (TypeError, ValueError):
+                    continue
+                if parsed > 0:
+                    return parsed
+            return None
+
+        try:
+            resp = self._client.get("/v1/models", timeout=10.0)
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+        except Exception:  # provider boundary — сбой сети не должен ронять саммари
+            log.debug("cannot fetch model metadata for ctx detection", exc_info=True)
+            return None
+        try:
+            entries = data.get("data", [])
+        except AttributeError:
+            return None
+        for item in entries:
+            if str(item.get("id", "")).strip() == self.model:
+                detected = _pick(item)
+                if detected:
+                    return detected
+        return None
+
     def health(self) -> dict[str, Any]:
         try:
             resp = self._client.get("/v1/models", timeout=10.0)

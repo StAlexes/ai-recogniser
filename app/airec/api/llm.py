@@ -158,6 +158,31 @@ def _warn_provider_model_mismatch(settings: Settings) -> None:
             )
 
 
+def _effective_ctx_size(provider: Any, settings: Any) -> int:
+    """Контекст для нарезки блоков саммари: метаданные сервера важнее настройки.
+
+    Раньше выгруженные модели отдавали пустые метаданные, и клиент доверял
+    ручной настройке «Размер контекста» — у внешнего сервера она легко
+    отставала от реальности (qwen4-35b-ru: настройка 4096, сервер 131072).
+    Теперь llama-swap всегда заполняет context_length в /v1/models —
+    перечитываем при каждом запуске саммари; настройка остаётся запасным
+    путём, если сервер ничего не сообщил.
+    """
+    ctx_size = settings.llm_ctx_size
+    detect = getattr(provider, "detect_context_length", None)
+    if callable(detect):
+        detected = detect()
+        if detected and detected != ctx_size:
+            log.info(
+                "контекст модели %s по метаданным сервера: %d (настройка: %d)",
+                settings.llm_model,
+                detected,
+                ctx_size,
+            )
+            return detected
+    return ctx_size
+
+
 def _summarize_text(
     target: Any,
     text: str,
@@ -183,7 +208,9 @@ def _summarize_text(
     _warn_provider_model_mismatch(settings)
     provider = _provider(app, settings)
     summarizer = Summarizer(provider, instructions=settings.summary_prompt)
-    return summarizer.summarize(text, progress=progress, ctx_size=settings.llm_ctx_size)
+    return summarizer.summarize(
+        text, progress=progress, ctx_size=_effective_ctx_size(provider, settings)
+    )
 
 
 def make_summary_runner(app: Any) -> Any:
