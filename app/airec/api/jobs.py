@@ -52,15 +52,24 @@ class SaveResultRequest(BaseModel):
 
 
 class StageActionRequest(BaseModel):
-    """Optional body for stage start/restart (currently diarization only)."""
+    """Optional body for stage start/restart (diarization and summary)."""
 
     diarize_profile: str | None = None
+    # Переопределение словаря терминов саммари ("" = как в настройках,
+    # "none"/"all"/"set:<id>"); учитывается только для стадии summary.
+    summary_glossary: str | None = None
 
 
 class DiarizeProfileRequest(BaseModel):
     """Body of PUT /jobs/{id}/diarize_profile ("" = use the global profile)."""
 
     diarize_profile: str = ""
+
+
+class SummaryGlossaryRequest(BaseModel):
+    """Body of PUT /jobs/{id}/summary-glossary ("" = use the global value)."""
+
+    summary_glossary: str = ""
 
 
 class ReviewCorrection(BaseModel):
@@ -103,7 +112,7 @@ async def create_job(
         raise HTTPException(
             status_code=400,
             detail="Неподдерживаемый формат. Используйте mp3, mp4, m4a, wav, flac, "
-            "ogg, opus, mkv, mov, webm или avi.",
+            "ogg, opus, wmv, mkv, mov, webm или avi.",
         )
 
     paths = request.app.state.paths
@@ -348,15 +357,18 @@ def stage_action(
     """Start, stop or restart one independent processing stage."""
     manager = _manager(request)
     profile = body.diarize_profile if body is not None else None
+    glossary = body.summary_glossary if body is not None else None
     try:
         if action == "start":
             job = manager.start_stage(
-                job_id, stage, diarize_profile=profile
+                job_id, stage, diarize_profile=profile, summary_glossary=glossary
             )
         elif action == "stop":
             job = manager.stop_stage(job_id, stage)
         elif action == "restart":
-            job = manager.restart_stage(job_id, stage, diarize_profile=profile)
+            job = manager.restart_stage(
+                job_id, stage, diarize_profile=profile, summary_glossary=glossary
+            )
         else:
             raise HTTPException(
                 status_code=400,
@@ -399,6 +411,26 @@ def set_diarize_profile(
     except KeyError as exc:
         # str(KeyError) оборачивает сообщение в кавычки — берём args[0].
         raise HTTPException(status_code=404, detail=str(exc.args[0] if exc.args else exc)) from exc
+    return job.detail()
+
+
+@router.put("/{job_id}/summary-glossary")
+def set_summary_glossary(
+    request: Request, job_id: str, body: SummaryGlossaryRequest
+) -> dict[str, object]:
+    """Сохранить переопределение словаря терминов саммари.
+
+    Пустая строка возвращает задание к глобальному варианту из настроек.
+    Выбор применяется при следующем запуске/перезапуске саммари.
+    """
+    manager = _manager(request)
+    try:
+        job = manager.set_summary_glossary(job_id, body.summary_glossary)
+    except KeyError as exc:
+        # str(KeyError) оборачивает сообщение в кавычки — берём args[0].
+        raise HTTPException(status_code=404, detail=str(exc.args[0] if exc.args else exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return job.detail()
 
 

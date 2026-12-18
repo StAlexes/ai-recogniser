@@ -15,6 +15,7 @@ import {
 import {
   ArrowClockwiseRegular,
   ArrowLeftRegular,
+  BookOpenRegular,
   DismissRegular,
   EditRegular,
   FolderRegular,
@@ -25,6 +26,7 @@ import {
   AuthError,
   checkExternalLlm,
   getDiarizationProfiles,
+  getGlossarySets,
   getHealth,
   getLlmDevices,
   getModels,
@@ -33,6 +35,7 @@ import {
 } from '../api';
 import type {
   DiarizationProfilesResponse,
+  GlossarySet,
   HealthResponse,
   LlmDevice,
   ModelItem,
@@ -52,6 +55,18 @@ function isThemeMode(value: string | undefined): value is ThemeMode {
   return value === 'system' || value === 'light' || value === 'dark';
 }
 
+/** Подпись выбранного варианта словаря (для Dropdown настроек саммари). */
+function summaryGlossaryLabel(value: string, sets: GlossarySet[]): string {
+  if (value === 'none') {
+    return 'Не использовать';
+  }
+  if (value.startsWith('set:')) {
+    const set = sets.find((item) => `set:${item.id}` === value);
+    return set !== undefined ? `Комплект «${set.name}»` : 'Комплект удалён';
+  }
+  return 'Весь словарь';
+}
+
 function describeError(reason: unknown): string {
   return reason instanceof ApiError
     ? reason.message
@@ -67,6 +82,8 @@ interface SettingsPageProps {
   onAuthError: () => void;
   onThemeModeChange: (mode: ThemeMode) => void;
   onManageModels: () => void;
+  /** Открыть страницу «Словарь терминов» (управление терминами и комплектами). */
+  onOpenGlossary: () => void;
   /** Скролл-контейнер страницы (`.main-area`) — для возврата из под-видов. */
   scrollContainerRef?: React.RefObject<HTMLElement | null>;
 }
@@ -75,6 +92,7 @@ export function SettingsPage({
   onAuthError,
   onThemeModeChange,
   onManageModels,
+  onOpenGlossary,
   scrollContainerRef,
 }: SettingsPageProps) {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -84,6 +102,7 @@ export function SettingsPage({
   const [diarizeProfiles, setDiarizeProfiles] = useState<DiarizationProfilesResponse | null>(
     null,
   );
+  const [glossarySets, setGlossarySets] = useState<GlossarySet[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveResult, setSaveResult] = useState<SaveResult | null>(null);
@@ -166,12 +185,13 @@ export function SettingsPage({
       setLoading(true);
       setLoadError(null);
 
-      const [settingsResult, healthResult, modelsResult, profilesResult] =
+      const [settingsResult, healthResult, modelsResult, profilesResult, setsResult] =
         await Promise.allSettled([
           getSettings(),
           getHealth(),
           getModels(),
           getDiarizationProfiles(),
+          getGlossarySets(),
         ]);
 
       if (cancelled) {
@@ -209,6 +229,12 @@ export function SettingsPage({
       if (profilesResult.status === 'fulfilled') {
         setDiarizeProfiles(profilesResult.value);
       } else if (profilesResult.reason instanceof AuthError) {
+        onAuthError();
+      }
+
+      if (setsResult.status === 'fulfilled') {
+        setGlossarySets(setsResult.value.items);
+      } else if (setsResult.reason instanceof AuthError) {
         onAuthError();
       }
 
@@ -655,7 +681,7 @@ export function SettingsPage({
                     может работать в один момент (1 — строго по очереди).
                   </span>
                 </div>
-                <div className="settings-control settings-control-rag-k">
+                <div className="settings-control settings-control-num">
                   <Input
                     type="number"
                     min={1}
@@ -809,7 +835,7 @@ export function SettingsPage({
                       От 5 до 120 секунд. Слишком длинные сегменты распознаются хуже.
                     </span>
                   </div>
-                  <div className="settings-control settings-control-rag-k">
+                  <div className="settings-control settings-control-num">
                     <Input
                       type="number"
                       min={5}
@@ -835,7 +861,7 @@ export function SettingsPage({
                     распознавание не занимало весь компьютер.
                   </span>
                 </div>
-                <div className="settings-control settings-control-rag-k">
+                <div className="settings-control settings-control-num">
                   <Input
                     type="number"
                     min={0}
@@ -927,7 +953,7 @@ export function SettingsPage({
                           вместо модели из каталога.
                         </span>
                       </div>
-                      <div className="settings-control settings-control-rag">
+                      <div className="settings-control settings-control-wide">
                         <Input
                           className="settings-input-wide"
                           aria-label="Папка с моделью диаризации"
@@ -1046,7 +1072,7 @@ export function SettingsPage({
                       используется программа, скачанная в менеджере моделей.
                     </span>
                   </div>
-                  <div className="settings-control settings-control-rag">
+                  <div className="settings-control settings-control-wide">
                     <Input
                       className="settings-input-wide"
                       aria-label="Путь к программе саммари"
@@ -1070,7 +1096,7 @@ export function SettingsPage({
                         : 'На видеокарте саммари считается в разы быстрее — подойдёт и встроенная графика. Модуль скачается при первом запуске.'}
                     </span>
                   </div>
-                  <div className="settings-control settings-control-rag">
+                  <div className="settings-control settings-control-wide">
                     <Dropdown
                       aria-label="Устройство вычислений саммари"
                       value={settings.llm_device === 'vulkan' ? 'Видеокарта' : 'Процессор'}
@@ -1106,7 +1132,7 @@ export function SettingsPage({
                       Авто — программа сама выберет самый быстрый адаптер.
                     </span>
                   </div>
-                  <div className="settings-control settings-control-rag">
+                  <div className="settings-control settings-control-wide">
                     <Dropdown
                       aria-label="Видеоадаптер для саммари"
                       value={
@@ -1146,7 +1172,7 @@ export function SettingsPage({
                       на процессоре (помогает при нехватке видеопамяти).
                     </span>
                   </div>
-                  <div className="settings-control settings-control-rag-k">
+                  <div className="settings-control settings-control-num">
                     <Input
                       type="number"
                       min={0}
@@ -1174,7 +1200,7 @@ export function SettingsPage({
                       другого компьютера, например http://192.168.1.10:8000.
                     </span>
                   </div>
-                  <div className="settings-control settings-control-rag">
+                  <div className="settings-control settings-control-wide">
                     <Input
                       className="settings-input-wide"
                       aria-label="Адрес сервера саммари"
@@ -1196,7 +1222,7 @@ export function SettingsPage({
                       Если сервер требует ключ (например, токен доступа).
                     </span>
                   </div>
-                  <div className="settings-control settings-control-rag">
+                  <div className="settings-control settings-control-wide">
                     <Input
                       type="password"
                       aria-label="Ключ доступа"
@@ -1338,7 +1364,7 @@ export function SettingsPage({
                       Саммари длинной записи может готовиться несколько минут.
                     </span>
                   </div>
-                  <div className="settings-control settings-control-rag-k">
+                  <div className="settings-control settings-control-num">
                     <Input
                       type="number"
                       min={30}
@@ -1367,7 +1393,7 @@ export function SettingsPage({
                       не используются.
                     </span>
                   </div>
-                  <div className="settings-control settings-control-rag">
+                  <div className="settings-control settings-control-wide">
                     <Input
                       className="settings-input-wide"
                       aria-label="Дополнительные параметры запроса, JSON"
@@ -1389,7 +1415,7 @@ export function SettingsPage({
                       Объём текста, который модель видит за раз, в токенах (512–131072).
                     </span>
                   </div>
-                  <div className="settings-control settings-control-rag-k">
+                  <div className="settings-control settings-control-num">
                     <Input
                       type="number"
                       min={512}
@@ -1417,7 +1443,7 @@ export function SettingsPage({
                       При работе на видеокарте процессор почти не загружен.
                     </span>
                   </div>
-                  <div className="settings-control settings-control-rag-k">
+                  <div className="settings-control settings-control-num">
                     <Input
                       type="number"
                       min={0}
@@ -1445,7 +1471,7 @@ export function SettingsPage({
                     Пусто — встроенная инструкция со стандартной структурой.
                   </span>
                 </div>
-                <div className="settings-control settings-control-rag">
+                <div className="settings-control settings-control-wide">
                   <Button
                     className="settings-prompt-open"
                     icon={<EditRegular />}
@@ -1457,85 +1483,51 @@ export function SettingsPage({
                   </Button>
                 </div>
               </div>
-            </div>
-          </section>
 
-          <section className="settings-card surface" aria-labelledby="settings-rag">
-            <h2 id="settings-rag" className="settings-card-title">
-              База знаний
-            </h2>
-            <p className="settings-card-sub">
-              Подключение к локальному сервису базы знаний. Можно выключить
-              в любой момент.
-            </p>
-
-            <div className="settings-rows">
               <div className="settings-row">
                 <div className="settings-row-text">
-                  <span className="settings-label">Использовать базу знаний</span>
+                  <span className="settings-label">Словарь терминов</span>
                   <span className="settings-hint">
-                    Поиск и ответы по вашим документам.
+                    Названия и сокращения, которые подсказываются модели саммари
+                    (например, CAD вместо «кад»). Комплекты под узкие темы
+                    заводятся на странице словаря.
                   </span>
                 </div>
-                <div className="settings-control">
-                  <Switch
-                    aria-label="Использовать базу знаний"
-                    checked={settings.rag_enabled}
-                    onChange={(_event, data) => {
-                      update({ rag_enabled: data.checked });
+                <div className="settings-control settings-control-glossary">
+                  <Dropdown
+                    aria-label="Словарь терминов для саммари"
+                    value={summaryGlossaryLabel(settings.summary_glossary, glossarySets)}
+                    selectedOptions={[settings.summary_glossary]}
+                    onOptionSelect={(_event, data) => {
+                      if (data.optionValue !== undefined) {
+                        update({ summary_glossary: data.optionValue });
+                      }
                     }}
-                  />
+                  >
+                    <Option key="all" value="all" text="Весь словарь">
+                      Весь словарь
+                    </Option>
+                    <Option key="none" value="none" text="Не использовать">
+                      Не использовать
+                    </Option>
+                    {glossarySets.map((set) => (
+                      <Option
+                        key={`set:${set.id}`}
+                        value={`set:${set.id}`}
+                        text={`Комплект «${set.name}»`}
+                      >
+                        Комплект «{set.name}»
+                      </Option>
+                    ))}
+                  </Dropdown>
+                  <Button
+                    icon={<BookOpenRegular />}
+                    onClick={onOpenGlossary}
+                  >
+                    Открыть словарь
+                  </Button>
                 </div>
               </div>
-
-              {settings.rag_enabled ? (
-                <div className="settings-row">
-                  <div className="settings-row-text">
-                    <span className="settings-label">Адрес базы знаний</span>
-                    <span className="settings-hint">
-                      Обычно http://127.0.0.1:8000. Сервис запускается отдельно
-                      от приложения.
-                    </span>
-                  </div>
-                  <div className="settings-control settings-control-rag">
-                    <Input
-                      className="settings-input-wide"
-                      aria-label="Адрес базы знаний"
-                      value={settings.rag_url}
-                      placeholder="http://127.0.0.1:8000"
-                      onChange={(_event, data) => {
-                        update({ rag_url: data.value });
-                      }}
-                    />
-                  </div>
-                </div>
-              ) : null}
-
-              {settings.rag_enabled ? (
-                <div className="settings-row">
-                  <div className="settings-row-text">
-                    <span className="settings-label">Фрагментов в ответе</span>
-                    <span className="settings-hint">
-                      Сколько источников запрашивать у базы знаний: от 1 до 20.
-                    </span>
-                  </div>
-                  <div className="settings-control settings-control-rag-k">
-                    <Input
-                      type="number"
-                      min={1}
-                      max={20}
-                      aria-label="Количество источников базы знаний"
-                      value={String(settings.rag_k)}
-                      onChange={(_event, data) => {
-                        const parsed = Number.parseInt(data.value, 10);
-                        if (Number.isFinite(parsed)) {
-                          update({ rag_k: Math.min(20, Math.max(1, parsed)) });
-                        }
-                      }}
-                    />
-                  </div>
-                </div>
-              ) : null}
             </div>
           </section>
 

@@ -16,6 +16,13 @@ The user-defined summary prompt (``Settings.summary_prompt``) replaces the
 built-in task and unlocks free-form output: the model may use sections, lists
 and tables as the user's instructions demand.  The built-in prompt keeps the
 structured JSON schema (``custom`` flag marks free-form results).
+
+Optional glossary: ``Summarizer`` takes a snapshot of glossary entries; each
+call gets a "Справочник терминов" block before the text.  If the whole glossary
+fits the glossary budget (a fraction of the context window), it is passed in
+full; otherwise entries are filtered deterministically by word-prefix matches
+against the block text, and the result reports how many of the total entries
+were actually passed (``result["_glossary"]``).
 """
 
 from __future__ import annotations
@@ -25,6 +32,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from airec.glossary.select import render_glossary_block, select_entries
 from airec.llm.providers import (
     SUMMARY_SCHEMA,
     LLMContextOverflow,
@@ -57,6 +65,16 @@ MIN_BLOCK_TOKENS = 768
 MAP_OUTPUT_RESERVE_TOKENS = 1280
 FINAL_OUTPUT_RESERVE_TOKENS = 1100
 MIN_BLOCK_CHARS = 1200  # сколько сырого текста берём в запасной путь map-шага
+
+# Бюджет блока справочника терминов в промпте: доля контекста с потолком.
+# При ctx 8192 это 1024 токена (~сотня терминов), при большом внешнем
+# контексте потолок не даёт справочнику съесть место встречи.
+GLOSSARY_MAX_TOKENS = 2000
+GLOSSARY_MIN_TOKENS = 256
+
+
+def _glossary_budget(ctx_size: int) -> int:
+    return min(GLOSSARY_MAX_TOKENS, max(GLOSSARY_MIN_TOKENS, ctx_size // 8))
 
 # Резка по границам предложений с сохранением знаков (? и ! не превращаются
 # в точки — прежний replace портил вопросительные предложения в тексте).
@@ -164,12 +182,75 @@ def _reduce_prompt(
 class Summarizer:
     """Map-reduce summarisation over a transcript using an LLM provider."""
 
-    def __init__(self, provider: LLMProvider, *, instructions: str = "") -> None:
+    def __init__(
+        self,
+        provider: LLMProvider,
+        *,
+        instructions: str = "",
+        glossary: list[dict[str, Any]] | None = None,
+    ) -> None:
         self.provider = provider
         # Кастомный промпт читается из настроек при каждом запуске саммари
         # (api/llm.py создаёт Summarizer заново), поэтому правки применяются
         # без перезапуска приложения.
         self.instructions = (instructions or "").strip()
+        # Термины — снимок словаря на момент старта саммари (готовит менеджер
+        # заданий): правки словаря во время работы на запуск не влияют.
+        self.glossary: list[dict[str, Any]] = list(glossary or [])
+        self._glossary_state: dict[str, Any] = {}
+
+    def _init_glossary_state(self, ctx_size: int) -> None:
+        """Бюджет и режим передачи справочника для одного запуска саммари."""
+        budget = _glossary_budget(ctx_size)
+        full = render_glossary_block(self.glossary)
+        full_tokens = estimate_tokens(full)
+        self._glossary_state = {
+            "total": len(self.glossary),
+            "budget": budget,
+            "full": full,
+            "full_tokens": full_tokens,
+            # Полный словарь — пока он помещается в бюджет; иначе отбор.
+            "mode": "full" if full_tokens <= budget else "select",
+            "min_passed": len(self.glossary),
+            "max_passed": len(self.glossary),
+        }
+
+    def _glossary_scaffold_tokens(self) -> int:
+        """Худший объём справочника в одном вызове (для бюджета блоков)."""
+        state = self._glossary_state
+        if not state.get("total"):
+            return 0
+        return min(state["budget"], state["full_tokens"])
+
+    def _glossary_for(self, text: str) -> str:
+        """Блок справочника для конкретного вызова (весь или отобранный)."""
+        state = self._glossary_state
+        if not state.get("total"):
+            return ""
+        if state["mode"] == "full":
+            block = state["full"]
+            passed = state["total"]
+        else:
+            entries = select_entries(
+                self.glossary, text, budget_tokens=state["budget"]
+            )
+            block = render_glossary_block(entries)
+            passed = len(entries)
+        state["min_passed"] = min(state["min_passed"], passed)
+        state["max_passed"] = max(state["max_passed"], passed)
+        return block
+
+    def _glossary_info(self) -> dict[str, Any] | None:
+        """Отчёт о переданных терминах (для метки этапа саммари в UI)."""
+        state = self._glossary_state
+        if not state.get("total"):
+            return None
+        return {
+            "total": state["total"],
+            "passed": state["min_passed"],
+            "partial": state["min_passed"] < state["total"],
+            "mode": state["mode"],
+        }
 
     def summarize(
         self,
@@ -186,13 +267,18 @@ class Summarizer:
         """
         notify = progress or (lambda _value, _phase: None)
         custom = bool(self.instructions)
+        self._init_glossary_state(ctx_size)
         # Бюджет блока: контекст минус резерв на ответ модели минус «каркас»
-        # map-промпта (инструкция пользователя вшивается в каждый фрагмент).
+        # map-промпта (инструкция пользователя вшивается в каждый фрагмент)
+        # минус худший объём справочника терминов в вызове.
         block_tokens = min(
             MAX_BLOCK_TOKENS,
             max(
                 MIN_BLOCK_TOKENS,
-                ctx_size - MAP_OUTPUT_RESERVE_TOKENS - _map_scaffold_tokens(self.instructions),
+                ctx_size
+                - MAP_OUTPUT_RESERVE_TOKENS
+                - _map_scaffold_tokens(self.instructions)
+                - self._glossary_scaffold_tokens(),
             ),
         )
         blocks = _split_into_blocks(text, max_tokens=block_tokens)
@@ -206,8 +292,14 @@ class Summarizer:
             notify(0.25, "Генерация саммари")
             try:
                 result = self.provider.summarize(
-                    text, language=language, instructions=self.instructions
+                    text,
+                    language=language,
+                    instructions=self.instructions,
+                    glossary=self._glossary_for(text),
                 )
+                info = self._glossary_info()
+                if info is not None:
+                    result["_glossary"] = info
                 notify(1.0, "Готово")
                 return result
             except LLMContextOverflow:
@@ -255,6 +347,9 @@ class Summarizer:
             custom=custom,
             ctx_size=ctx_size,
         )
+        info = self._glossary_info()
+        if info is not None:
+            result["_glossary"] = info
         notify(1.0, "Готово")
         return result
 
@@ -281,6 +376,9 @@ class Summarizer:
                 # (она сломала бы оформление из промпта пользователя).
                 instructions="",
                 freeform=True if custom else None,
+                # Отбор по тексту самого фрагмента: у каждого блока свой
+                # набор терминов (пересчитывается и при повторах).
+                glossary=self._glossary_for(block),
             )
         except (LLMContextOverflow, LLMOutputTruncated):
             parts = _split_text_for_retry(block)
@@ -320,7 +418,7 @@ class Summarizer:
         limit = ctx_size - FINAL_OUTPUT_RESERVE_TOKENS
         scaffold_tokens = estimate_tokens(
             _reduce_prompt([""], instructions=self.instructions)
-        )
+        ) + self._glossary_scaffold_tokens()
         content_tokens = max(300, limit - scaffold_tokens)
 
         summaries = list(block_summaries)
@@ -372,6 +470,9 @@ class Summarizer:
                     # встроенного reduce-текста.
                     instructions="",
                     freeform=True if custom else None,
+                    # Термины отбираются по сводкам фрагментов: в итоговый
+                    # вызов уходят те, что реально упоминаются.
+                    glossary=self._glossary_for("\n\n".join(summaries)),
                 )
             except LLMOutputTruncated as exc:
                 final_exc = exc
@@ -414,6 +515,7 @@ class Summarizer:
                 language=language,
                 instructions="",
                 freeform=True if custom else None,
+                glossary=self._glossary_for("\n\n".join(group)),
             )
         except LLMError as exc:
             log.warning("intermediate merge failed (%s); keeping raw", exc)

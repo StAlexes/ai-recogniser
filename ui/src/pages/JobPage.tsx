@@ -35,6 +35,7 @@ import {
   cancelJob,
   fetchJobAudio,
   getDiarizationProfiles,
+  getGlossarySets,
   getJob,
   getJobReview,
   getSettings,
@@ -43,12 +44,15 @@ import {
   revealJobFolder,
   revealJobSource,
   setJobDiarizeProfile,
+  setJobSummaryGlossary,
   stageAction,
   startJob,
   token,
 } from '../api';
 import type {
   DiarizationProfilesResponse,
+  GlossaryReport,
+  GlossarySet,
   JobDetail,
   ReviewCorrection,
   StageAction,
@@ -301,6 +305,8 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
   const [globalProfile, setGlobalProfile] = useState('meeting');
   const [globalModel, setGlobalModel] = useState('pyannote-segmentation-3.0');
   const [profileDraft, setProfileDraft] = useState<string | null>(null);
+  const [glossarySets, setGlossarySets] = useState<GlossarySet[]>([]);
+  const [glossaryDraft, setGlossaryDraft] = useState<string | null>(null);
   // null while the newest available result is followed automatically;
   // a manual pick makes the selection sticky for this visit.
   const [view, setView] = useState<ResultView | null>(null);
@@ -399,9 +405,10 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
   useEffect(() => {
     let cancelled = false;
     const load = async (): Promise<void> => {
-      const [profilesResult, settingsResult] = await Promise.allSettled([
+      const [profilesResult, settingsResult, setsResult] = await Promise.allSettled([
         getDiarizationProfiles(),
         getSettings(),
+        getGlossarySets(),
       ]);
       if (cancelled) {
         return;
@@ -412,6 +419,9 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
       }
       if (profilesResult.status === 'fulfilled') {
         setProfiles(profilesResult.value);
+      }
+      if (setsResult.status === 'fulfilled') {
+        setGlossarySets(setsResult.value.items);
       }
     };
     void load();
@@ -1216,12 +1226,13 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
     try {
       // Перезапуск диаризации уносит с собой выбранный на странице профиль:
       // "по настройкам" сбрасывает переопределение, группа — сохраняет его.
+      // Для саммари так же передаётся выбранный словарь терминов.
       const options =
-        stage === 'diarization' &&
-        action !== 'stop' &&
-        job.diarize_profile !== undefined
+        stage === 'diarization' && action !== 'stop' && job.diarize_profile !== undefined
           ? { diarizeProfile: job.diarize_profile }
-          : undefined;
+          : stage === 'summary' && action !== 'stop' && job.summary_glossary !== undefined
+            ? { summaryGlossary: job.summary_glossary }
+            : undefined;
       const updated = await stageAction(job.id, stage, action, options);
       setJob(updated);
       const label = STAGE_LABELS[stage];
@@ -1290,6 +1301,70 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
       );
     } catch (reason: unknown) {
       setProfileDraft(previous);
+      if (reason instanceof AuthError) {
+        onAuthError();
+        return;
+      }
+      showError(describeError(reason));
+    }
+  };
+
+  const glossaryOptions: Array<{ value: string; label: string }> = [
+    { value: '', label: 'Как в настройках' },
+    { value: 'none', label: 'Не использовать' },
+    { value: 'all', label: 'Весь словарь' },
+    ...glossarySets.map((set) => ({
+      value: `set:${set.id}`,
+      label: `Комплект «${set.name}»`,
+    })),
+  ];
+  const effectiveGlossary = glossaryDraft ?? job?.summary_glossary ?? '';
+  const glossaryValue = effectiveGlossary;
+  const glossaryLabel =
+    glossaryOptions.find((option) => option.value === glossaryValue)?.label ??
+    'Как в настройках';
+
+  // Отчёт о словаре, применённом в саммари: источник и, после завершения,
+  // сколько терминов реально ушло в промпты (при неполном словаре — отбор).
+  const summaryGlossaryInfo: GlossaryReport | null | undefined =
+    job?.stages?.summary?.glossary;
+  const summaryGlossaryHint = ((): string | null => {
+    if (!summaryGlossaryInfo) {
+      return null;
+    }
+    if (summaryGlossaryInfo.error) {
+      return `Словарь: ошибка — ${summaryGlossaryInfo.error}`;
+    }
+    const label = summaryGlossaryInfo.label ?? '—';
+    if (
+      summaryGlossaryInfo.partial === true &&
+      summaryGlossaryInfo.passed !== undefined &&
+      summaryGlossaryInfo.total !== undefined
+    ) {
+      return `Словарь: ${label} · передано ${summaryGlossaryInfo.passed} из ${summaryGlossaryInfo.total} терминов (отбор по совпадению с текстом)`;
+    }
+    if (summaryGlossaryInfo.total !== undefined) {
+      return `Словарь: ${label} · терминов: ${summaryGlossaryInfo.total}`;
+    }
+    return `Словарь: ${label}`;
+  })();
+
+  const handleGlossarySelect = async (value: string | undefined): Promise<void> => {
+    if (job === null || value === undefined) {
+      return;
+    }
+    const previous = glossaryDraft ?? job.summary_glossary ?? '';
+    setGlossaryDraft(value);
+    try {
+      const updated = await setJobSummaryGlossary(job.id, value);
+      setJob(updated);
+      setNotice(
+        value === ''
+          ? 'Словарь «Как в настройках»: при запуске саммари применится вариант из настроек приложения.'
+          : 'Словарь сохранён для этой задачи.',
+      );
+    } catch (reason: unknown) {
+      setGlossaryDraft(previous);
       if (reason instanceof AuthError) {
         onAuthError();
         return;
@@ -1428,6 +1503,26 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
               </Dropdown>
             </span>
           ) : null}
+          {job !== null && job.status === 'done' ? (
+            <span className="job-profile-inline" aria-label="Словарь терминов саммари">
+              <span className="job-profile-label">Словарь:</span>
+              <Dropdown
+                aria-label="Словарь терминов для саммари на этой задаче"
+                value={glossaryLabel}
+                selectedOptions={[glossaryValue]}
+                disabled={stageBusy !== null}
+                onOptionSelect={(_event, data) => {
+                  void handleGlossarySelect(data.optionValue);
+                }}
+              >
+                {glossaryOptions.map((option) => (
+                  <Option key={option.value} value={option.value}>
+                    {option.label}
+                  </Option>
+                ))}
+              </Dropdown>
+            </span>
+          ) : null}
           {desktop ? (
             <Button
               size="small"
@@ -1556,6 +1651,9 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
           <span className="job-stage-profile-hint">
             Пресет из настроек: {globalGroupLabel}
           </span>
+        ) : null}
+        {summaryGlossaryHint !== null ? (
+          <span className="job-stage-profile-hint">{summaryGlossaryHint}</span>
         ) : null}
         </section>
       ) : null}

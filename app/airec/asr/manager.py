@@ -54,6 +54,7 @@ from airec.asr.vad import DEFAULT_MIN_SILENCE_MS, DEFAULT_SPEECH_PAD_MS, DEFAULT
 from airec.core.config import Settings
 from airec.core.db import Database
 from airec.core.paths import AppPaths
+from airec.glossary.store import GlossarySourceError, GlossaryValidationError
 
 log = logging.getLogger(__name__)
 
@@ -171,6 +172,9 @@ class Job:
     # Переопределение группы гиперпараметров диаризации на задании ("": брать
     # глобальный профиль из настроек).
     diarize_profile: str = ""
+    # Переопределение источника терминов саммари на задании ("": брать
+    # глобальный вариант из настроек; "none", "all" или "set:<id>").
+    summary_glossary: str = ""
     # Автоконвейер (диаризация/саммари, очередь которых поставил распознаватель)
     # ещё не докрутился: уведомление о завершении задачи уходит только после
     # последнего этапа, а не сразу после распознавания.
@@ -266,6 +270,10 @@ class JobManager:
         self._jobs: dict[str, Job] = {}
         self._futures: dict[str, Future[None]] = {}
         self._summary_futures: dict[str, Future[None]] = {}
+        # Снимки словаря терминов на момент старта саммари (job_id →
+        # {"source", "label", "entries"}): правки словаря во время работы
+        # на текущий запуск не влияют.
+        self._summary_glossary: dict[str, dict[str, Any]] = {}
         self._stage_futures: dict[tuple[str, str], Future[None]] = {}
         self._stage_started: dict[tuple[str, str], float] = {}
         self._run_tokens: dict[str, int] = {}
@@ -544,11 +552,17 @@ class JobManager:
         phase: str | None = None,
         progress: float | None = None,
         finished: bool = False,
+        glossary: dict[str, Any] | None = None,
     ) -> None:
         """Update one stage in-place; caller holds the lock."""
         if stage not in STAGE_KEYS:
             return
         current = job.stages.setdefault(stage, _stage())
+        if glossary is not None:
+            # Отчёт о применённом словаре терминов (метка в UI этапа
+            # саммари): источник и название приходят на старте, число
+            # переданных терминов — после успешного завершения.
+            current["glossary"] = glossary
         if status is not None:
             previous = current.get("status")
             current["status"] = status
@@ -787,7 +801,7 @@ class JobManager:
         if suffix not in SUPPORTED_EXTENSIONS:
             raise JobValidationError(
                 "Неподдерживаемый формат файла. Используйте mp3, mp4, m4a, wav, "
-                "flac, ogg, opus, mkv, mov, webm или avi."
+                "flac, ogg, opus, wmv, mkv, mov, webm или avi."
             )
         if not uploaded.is_file():
             raise JobValidationError("Загруженный файл не найден.")
@@ -1939,13 +1953,63 @@ class JobManager:
                 log.exception("cannot persist diarize_profile for %s", job_id)
             return job
 
+    @property
+    def glossary(self) -> Any:
+        """Хранилище словаря терминов (общая база с задачами)."""
+        return self._db.glossary
+
+    @staticmethod
+    def _validate_glossary_override(value: str) -> str:
+        """Нормализовать переопределение словаря саммари на задании."""
+        cleaned = (value or "").strip()
+        if cleaned in {"", "none", "all"} or cleaned.startswith("set:"):
+            return cleaned
+        raise ValueError(
+            "Неизвестный вариант словаря саммари. Доступно: \"\" (как в "
+            "настройках), \"none\", \"all\", \"set:<id>\"."
+        )
+
+    def set_summary_glossary(self, job_id: str, value: str) -> Job:
+        """Сохранить переопределение словаря терминов на задании.
+
+        Пустая строка возвращает задание к глобальному варианту из настроек.
+        Выбор применяется при следующем запуске/перезапуске саммари.
+        """
+        cleaned = self._validate_glossary_override(value)
+        with self._lock:
+            job = self._jobs.get(job_id) or self.get(job_id)
+            if job is None:
+                raise KeyError("Задача не найдена.")
+            job.summary_glossary = cleaned
+            try:
+                self._persist(job)
+            except OSError:
+                log.exception("cannot persist summary_glossary for %s", job_id)
+            return job
+
+    def take_summary_glossary(self, job_id: str) -> dict[str, Any] | None:
+        """Забрать снимок словаря, приготовленный при старте саммари.
+
+        ``None`` — снимка нет (например, раннер вызван вне обычного
+        цикла stages); тогда api-слой строит его сам из текущего словаря.
+        """
+        with self._lock:
+            return self._summary_glossary.pop(job_id, None)
+
     def start_stage(
-        self, job_id: str, stage: str, *, diarize_profile: str | None = None
+        self,
+        job_id: str,
+        stage: str,
+        *,
+        diarize_profile: str | None = None,
+        summary_glossary: str | None = None,
     ) -> Job:
         """Start one stage without touching the others where possible.
 
         *diarize_profile* — переопределение группы гиперпараметров на задании
         (учитывается только для стадии диаризации).
+        *summary_glossary* — переопределение словаря терминов на задании
+        (учитывается только для стадии саммари).
         """
         if stage not in STAGE_KEYS:
             raise ValueError(f"Неизвестный этап: {stage}")
@@ -1955,6 +2019,10 @@ class JobManager:
                 raise KeyError("Задача не найдена.")
             if diarize_profile is not None and stage == "diarization":
                 job.diarize_profile = diarize_profile
+            if summary_glossary is not None and stage == "summary":
+                job.summary_glossary = self._validate_glossary_override(
+                    summary_glossary
+                )
             if stage == "recognition":
                 if job.status in ACTIVE_STATUSES:
                     if job.status == "queued" and job.paused:
@@ -2010,12 +2078,19 @@ class JobManager:
         return stopped
 
     def restart_stage(
-        self, job_id: str, stage: str, *, diarize_profile: str | None = None
+        self,
+        job_id: str,
+        stage: str,
+        *,
+        diarize_profile: str | None = None,
+        summary_glossary: str | None = None,
     ) -> Job:
         """Stop a stage (if needed) and start it again with a new token.
 
         *diarize_profile* — новое переопределение группы гиперпараметров на
         задании (только для стадии диаризации; ``None`` — оставить прежнее).
+        *summary_glossary* — новое переопределение словаря терминов на
+        задании (только для стадии саммари; ``None`` — оставить прежнее).
         """
         if stage not in STAGE_KEYS:
             raise ValueError(f"Неизвестный этап: {stage}")
@@ -2027,6 +2102,10 @@ class JobManager:
                 raise KeyError("Задача не найдена.")
             if diarize_profile is not None and stage == "diarization":
                 job.diarize_profile = diarize_profile
+            if summary_glossary is not None and stage == "summary":
+                job.summary_glossary = self._validate_glossary_override(
+                    summary_glossary
+                )
             self._stop_stage_worker(job_id, stage)
             # Mark the old generation as stopped before _start_* validates
             # that the stage is not running.
@@ -2437,6 +2516,32 @@ class JobManager:
                     log.exception("cannot persist missing LLM state for %s", job_id)
                 return job
             token = self._new_stage_token(job_id, "summary")
+            # Снимок словаря на момент постановки этапа: правки словаря,
+            # пока саммари стоит в очереди или выполняется, на него не влияют.
+            source = (
+                job.summary_glossary or self._settings().summary_glossary or "none"
+            ).strip()
+            try:
+                entries = self.glossary.snapshot(source)
+                label = self.glossary.label_for(source)
+            except GlossarySourceError as exc:
+                self._set_stage(
+                    job,
+                    "summary",
+                    status=STAGE_ERROR,
+                    phase=str(exc)[:200],
+                    progress=1.0,
+                )
+                try:
+                    self._persist(job)
+                except OSError:
+                    log.exception("cannot persist glossary error for %s", job_id)
+                return job
+            self._summary_glossary[job_id] = {
+                "source": source,
+                "label": label,
+                "entries": entries,
+            }
             # Готовое саммари не сбрасываем на старте: старый результат
             # остаётся виден, пока идёт перегенерация, и подменяется только
             # готовым новым (finish_summary) — при ошибке или отмене он
@@ -2447,6 +2552,11 @@ class JobManager:
                 status=STAGE_RUNNING,
                 phase="Подготовка текста",
                 progress=0.02,
+                glossary={
+                    "source": source,
+                    "label": label,
+                    "total": len(entries),
+                },
             )
             try:
                 self._persist(job)
@@ -2530,6 +2640,9 @@ class JobManager:
             job = self._jobs.get(job_id) or self.get(job_id)
             if job is None:
                 return
+            # Отчёт о словаре — служебный ключ рантайма: в готовое саммари
+            # и summary.md он не попадает, остаётся меткой этапа в UI.
+            glossary_info = summary.pop("_glossary", None)
             job.summary = summary
             # Stage 3 result: the rendered summary text, also saved as
             # summary.md next to the transcript files.
@@ -2544,6 +2657,7 @@ class JobManager:
                 phase="Готово",
                 progress=1.0,
                 finished=True,
+                glossary=glossary_info,
             )
             try:
                 self._persist(job)

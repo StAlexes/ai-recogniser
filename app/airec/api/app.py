@@ -15,9 +15,9 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from airec.api import jobs, models, system
+from airec.api import glossary as glossary_api
 from airec.api import llm as llm_api
 from airec.api import models as models_api
-from airec.api import rag as rag_api
 from airec.api import settings as settings_api
 from airec.asr.manager import JobManager
 from airec.core.config import Settings
@@ -104,7 +104,7 @@ def create_app(
     app.include_router(settings_api.router)
     app.include_router(jobs.router)
     app.include_router(models.router)
-    app.include_router(rag_api.router)
+    app.include_router(glossary_api.router)
     app.include_router(llm_api.router)
     app.include_router(models_api.router)
 

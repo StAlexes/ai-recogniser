@@ -32,10 +32,22 @@ from airec.llm.summary import MAX_BLOCK_TOKENS, Summarizer, _split_into_blocks
 def test_summary_runner_uses_custom_llama_server_without_download(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    job = SimpleNamespace(text="Текст встречи.", text_speakers="")
+    job = SimpleNamespace(
+        text="Текст встречи.",
+        text_speakers="",
+        summary_glossary="",
+    )
     app = SimpleNamespace(
         state=SimpleNamespace(
-            jobs=SimpleNamespace(get=lambda _job_id: job),
+            jobs=SimpleNamespace(
+                get=lambda _job_id: job,
+                # Снимок уже приготовлен менеджером — запасной путь не нужен.
+                take_summary_glossary=lambda _job_id: {
+                    "source": "none",
+                    "label": "Без словаря",
+                    "entries": [],
+                },
+            ),
             settings=Settings(
                 llm_provider="llamacpp-local",
                 llm_server_path=r"C:\tools\llama-server.exe",
@@ -62,7 +74,7 @@ def test_summary_runner_uses_custom_llama_server_without_download(
     monkeypatch.setattr(
         llm_api,
         "_summarize_text",
-        lambda _app, text, _progress: {"tl_dr": text},
+        lambda _app, text, _progress, glossary_snapshot=None: {"tl_dr": text},
     )
 
     result = llm_api.make_summary_runner(app)("job-1", lambda _value, _phase: None)
@@ -87,9 +99,12 @@ class _FakeProvider:
         language: str = "ru",
         instructions: str = "",
         freeform: bool | None = None,
+        glossary: str = "",
     ) -> dict[str, object]:
         self.calls.append(
-            _summary_messages(text, instructions=instructions, freeform=freeform)
+            _summary_messages(
+                text, instructions=instructions, freeform=freeform, glossary=glossary
+            )
         )
         if instructions.strip() or freeform:
             # Кастомный промпт / свободный режим: текст, как реальные провайдеры.
@@ -182,10 +197,15 @@ class TestSummarizerCustomPrompt:
                 language: str = "ru",
                 instructions: str = "",
                 freeform: bool | None = None,
+                glossary: str = "",
             ) -> dict[str, object]:
                 seen_freeform.append(freeform)
                 return super().summarize(
-                    text, language=language, instructions=instructions, freeform=freeform
+                    text,
+                    language=language,
+                    instructions=instructions,
+                    freeform=freeform,
+                    glossary=glossary,
                 )
 
         provider = _FreeformProvider()
@@ -215,10 +235,15 @@ class TestSummarizerCustomPrompt:
                 language: str = "ru",
                 instructions: str = "",
                 freeform: bool | None = None,
+                glossary: str = "",
             ) -> dict[str, object]:
                 captured["instructions"] = instructions
                 return super().summarize(
-                    text, language=language, instructions=instructions, freeform=freeform
+                    text,
+                    language=language,
+                    instructions=instructions,
+                    freeform=freeform,
+                    glossary=glossary,
                 )
 
         app = SimpleNamespace(
@@ -692,12 +717,14 @@ class TestMapPhaseSalvage:
                 language: str = "ru",
                 instructions: str = "",
                 freeform: bool | None = None,
+                glossary: str = "",
             ) -> dict[str, object]:
                 calls.append(text)
                 if len(calls) == 2:
                     raise LLMError("модель ответила в неожиданном формате: Expecting ':'")
                 return super().summarize(
-                    text, language=language, instructions=instructions, freeform=freeform
+                    text, language=language, instructions=instructions, freeform=freeform,
+                    glossary=glossary,
                 )
 
         summarizer = Summarizer(_FlakyProvider())
@@ -725,6 +752,7 @@ class TestOverflowShrinkRetry:
                 language: str = "ru",
                 instructions: str = "",
                 freeform: bool | None = None,
+                glossary: str = "",
             ) -> dict[str, object]:
                 calls.append(text)
                 if "Фрагмент" in text and len(text) > 3000:
@@ -732,7 +760,8 @@ class TestOverflowShrinkRetry:
                         "request (4807 tokens) exceeds the available context size (4096)"
                     )
                 return super().summarize(
-                    text, language=language, instructions=instructions, freeform=freeform
+                    text, language=language, instructions=instructions, freeform=freeform,
+                    glossary=glossary,
                 )
 
         summarizer = Summarizer(_OverflowProvider())
@@ -757,6 +786,7 @@ class TestOverflowShrinkRetry:
                 language: str = "ru",
                 instructions: str = "",
                 freeform: bool | None = None,
+                glossary: str = "",
             ) -> dict[str, object]:
                 calls.append(text)
                 if "Фрагмент" in text and len(text) > 3000:
@@ -764,7 +794,8 @@ class TestOverflowShrinkRetry:
                         "модель оборвала ответ лимитом генерации"
                     )
                 return super().summarize(
-                    text, language=language, instructions=instructions, freeform=freeform
+                    text, language=language, instructions=instructions, freeform=freeform,
+                    glossary=glossary,
                 )
 
         summarizer = Summarizer(_TruncatingProvider())
@@ -788,6 +819,7 @@ class TestOverflowShrinkRetry:
                 language: str = "ru",
                 instructions: str = "",
                 freeform: bool | None = None,
+                glossary: str = "",
             ) -> dict[str, object]:
                 if text.startswith("Ниже несколько"):
                     reduce_calls.append(text)
@@ -818,12 +850,14 @@ class TestOverflowShrinkRetry:
                 language: str = "ru",
                 instructions: str = "",
                 freeform: bool | None = None,
+                glossary: str = "",
             ) -> dict[str, object]:
                 calls.append(text)
                 if len(calls) == 1:
                     raise LLMContextOverflow("request exceeds the available context size")
                 return super().summarize(
-                    text, language=language, instructions=instructions, freeform=freeform
+                    text, language=language, instructions=instructions, freeform=freeform,
+                    glossary=glossary,
                 )
 
         summarizer = Summarizer(_OverflowProvider())
@@ -847,12 +881,14 @@ class TestOverflowShrinkRetry:
                 language: str = "ru",
                 instructions: str = "",
                 freeform: bool | None = None,
+                glossary: str = "",
             ) -> dict[str, object]:
                 calls.append(text)
                 if "Фрагмент" in text:
                     raise LLMError("внешний LLM вернул HTTP 502")
                 return super().summarize(
-                    text, language=language, instructions=instructions, freeform=freeform
+                    text, language=language, instructions=instructions, freeform=freeform,
+                    glossary=glossary,
                 )
 
         summarizer = Summarizer(_AllFail())
@@ -922,6 +958,7 @@ class TestContextBudget:
                 language: str = "ru",
                 instructions: str = "",
                 freeform: bool | None = None,
+                glossary: str = "",
             ) -> dict[str, object]:
                 self.calls.append(
                     _summary_messages(text, instructions=instructions, freeform=freeform)
@@ -929,7 +966,8 @@ class TestContextBudget:
                 if "Фрагмент" in text:
                     self.map_texts.append(text)
                 return super().summarize(
-                    text, language=language, instructions=instructions, freeform=freeform
+                    text, language=language, instructions=instructions, freeform=freeform,
+                    glossary=glossary,
                 )
 
         provider = _CaptureProvider()
@@ -963,11 +1001,13 @@ class TestContextBudget:
                 language: str = "ru",
                 instructions: str = "",
                 freeform: bool | None = None,
+                glossary: str = "",
             ) -> dict[str, object]:
                 if text.startswith("Ниже результаты"):
                     self.reduce_calls.append(text)
                 return super().summarize(
-                    text, language=language, instructions=instructions, freeform=freeform
+                    text, language=language, instructions=instructions, freeform=freeform,
+                    glossary=glossary,
                 )
 
         provider = _SizedProvider()
@@ -990,11 +1030,13 @@ class TestContextBudget:
                 language: str = "ru",
                 instructions: str = "",
                 freeform: bool | None = None,
+                glossary: str = "",
             ) -> dict[str, object]:
                 if text.startswith("Ниже результаты"):
                     raise LLMError("HTTP 400: exceed_context_size_error")
                 return super().summarize(
-                    text, language=language, instructions=instructions, freeform=freeform
+                    text, language=language, instructions=instructions, freeform=freeform,
+                    glossary=glossary,
                 )
 
         summarizer = Summarizer(_FailingReduceProvider(), instructions="Инструкция.")
@@ -1014,6 +1056,7 @@ class TestContextBudget:
                 language: str = "ru",
                 instructions: str = "",
                 freeform: bool | None = None,
+                glossary: str = "",
             ) -> dict[str, object]:
                 raise LLMError("boom")
 

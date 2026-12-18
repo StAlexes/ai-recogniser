@@ -83,20 +83,117 @@ def test_jobs_empty_and_upload_validation(tmp_path: Path) -> None:
         )
         assert response.status_code == 400
         assert "формат" in response.json()["detail"]
+        # WMV принимается наравне с аудио- и видеофайлами.
+        response = client.post(
+            "/api/v1/jobs",
+            headers=headers,
+            files={"file": ("clip.wmv", b"ASF mock video payload", "video/x-ms-wmv")},
+        )
+        assert response.status_code == 202
+        assert response.json()["filename"] == "clip.wmv"
 
 
-def test_rag_is_disabled_cleanly(tmp_path: Path) -> None:
+def test_glossary_crud_and_sets(tmp_path: Path) -> None:
+    with make_client(tmp_path) as client:
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        # Записи: создание, дубли, редактирование.
+        created = client.post(
+            "/api/v1/glossary/entries",
+            headers=headers,
+            json={"term": "CAD", "variants": ["кад", "кэд"], "note": "САПР"},
+        )
+        assert created.status_code == 200
+        entry = created.json()
+        assert entry["variants"] == ["кад", "кэд"]
+        assert client.post(
+            "/api/v1/glossary/entries",
+            headers=headers,
+            json={"term": "cad"},
+        ).status_code == 409
+        updated = client.put(
+            f"/api/v1/glossary/entries/{entry['id']}",
+            headers=headers,
+            json={"term": "CAD", "variants": ["кад"], "note": ""},
+        )
+        assert updated.status_code == 200
+        assert updated.json()["variants"] == ["кад"]
+        # Комплекты: состав, удаление комплекта не удаляет термины.
+        term2 = client.post(
+            "/api/v1/glossary/entries", headers=headers, json={"term": "SAP"}
+        ).json()
+        created_set = client.post(
+            "/api/v1/glossary/sets",
+            headers=headers,
+            json={"name": "Проектирование", "entry_ids": [entry["id"], term2["id"]]},
+        )
+        assert created_set.status_code == 200
+        glossary_set = created_set.json()
+        assert sorted(glossary_set["entry_ids"]) == sorted([entry["id"], term2["id"]])
+        items = client.get("/api/v1/glossary/entries", headers=headers).json()["items"]
+        assert len(items) == 2
+        assert client.delete(
+            f"/api/v1/glossary/sets/{glossary_set['id']}", headers=headers
+        ).status_code == 200
+        assert len(client.get("/api/v1/glossary/entries", headers=headers).json()["items"]) == 2
+        # Несуществующие ссылки и записи.
+        assert client.post(
+            "/api/v1/glossary/sets",
+            headers=headers,
+            json={"name": "Пусто", "entry_ids": ["missing"]},
+        ).status_code == 400
+        assert (
+            client.delete("/api/v1/glossary/entries/missing", headers=headers).status_code
+            == 404
+        )
+
+
+def test_glossary_settings_validation(tmp_path: Path) -> None:
     with make_client(tmp_path) as client:
         headers = {"Authorization": f"Bearer {TOKEN}"}
         current = client.get("/api/v1/settings", headers=headers).json()
-        current["rag_enabled"] = False
+        current["summary_glossary"] = "all"
         assert client.put("/api/v1/settings", json=current, headers=headers).status_code == 200
+        current["summary_glossary"] = "banana"
+        assert client.put("/api/v1/settings", json=current, headers=headers).status_code == 422
 
-        status = client.get("/api/v1/rag/status", headers=headers)
-        assert status.status_code == 200
-        assert status.json()["enabled"] is False
-        assert status.json()["reachable"] is False
-        assert client.get("/api/v1/rag/search?q=test", headers=headers).status_code == 409
+
+def test_summarize_preview_includes_glossary(tmp_path: Path) -> None:
+    with make_client(tmp_path) as client:
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        client.post(
+            "/api/v1/glossary/entries",
+            headers=headers,
+            json={"term": "CAD", "variants": ["кад"], "note": "САПР"},
+        )
+        client.put(
+            "/api/v1/settings",
+            headers=headers,
+            json={**client.get("/api/v1/settings", headers=headers).json(),
+                  "summary_glossary": "all"},
+        )
+
+        preview = client.post("/api/v1/llm/summarize-preview", headers=headers)
+        assert preview.status_code == 200
+        data = preview.json()
+        assert data["glossary"]["source"] == "all"
+        assert data["glossary"]["label"] == "Весь словарь"
+        assert data["glossary"]["total"] == 1
+        assert data["glossary"]["passed"] == 1
+        user_message = data["messages"][-1]["content"]
+        assert "CAD" in user_message
+        assert "«кад»" in user_message
+
+        # Выбранный источник «none»: справочника в промпте нет.
+        client.put(
+            "/api/v1/settings",
+            headers=headers,
+            json={**client.get("/api/v1/settings", headers=headers).json(),
+                  "summary_glossary": "none"},
+        )
+        preview = client.post("/api/v1/llm/summarize-preview", headers=headers)
+        data = preview.json()
+        assert data["glossary"]["total"] == 0
+        assert all("CAD" not in m["content"] for m in data["messages"])
 
 
 def test_job_result_endpoints_require_ready_job(tmp_path: Path) -> None:

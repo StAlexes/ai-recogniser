@@ -13,9 +13,10 @@ from fastapi import APIRouter, HTTPException, Request
 
 from airec.asr.manager import JobManager
 from airec.core.config import Settings
+from airec.glossary.store import GlossarySourceError
 from airec.llm.providers import LLMError, create_provider
 from airec.llm.runtime import ensure_runtime, find_llama_server
-from airec.llm.summary import Summarizer
+from airec.llm.summary import Summarizer, _glossary_budget
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/llm", tags=["llm"])
@@ -187,8 +188,14 @@ def _summarize_text(
     target: Any,
     text: str,
     progress: Any,
+    glossary_snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Run the summarizer for *text* using the configured LLM provider."""
+    """Run the summarizer for *text* using the configured LLM provider.
+
+    *glossary_snapshot* — снимок словаря терминов, приготовленный менеджером
+    на момент старта этапа (``{"source", "label", "entries"}``).  ``None``
+    означает запуск в обход менеджера: справочник не передаётся.
+    """
     app = _app_of(target)
     settings = app.state.settings
     kind = settings.llm_provider
@@ -207,10 +214,38 @@ def _summarize_text(
             )
     _warn_provider_model_mismatch(settings)
     provider = _provider(app, settings)
-    summarizer = Summarizer(provider, instructions=settings.summary_prompt)
-    return summarizer.summarize(
+    entries = (glossary_snapshot or {}).get("entries") or []
+    summarizer = Summarizer(
+        provider, instructions=settings.summary_prompt, glossary=entries
+    )
+    result = summarizer.summarize(
         text, progress=progress, ctx_size=_effective_ctx_size(provider, settings)
     )
+    info = result.get("_glossary")
+    if isinstance(info, dict) and glossary_snapshot is not None:
+        info["source"] = glossary_snapshot.get("source", "none")
+        info["label"] = glossary_snapshot.get("label", "Без словаря")
+    return result
+
+
+def _glossary_snapshot_fallback(app: Any, job: Any) -> dict[str, Any]:
+    """Снимок словаря без подготовленного менеджером (внеплановый запуск).
+
+    Обычный путь: ``_start_summary`` строит снимок на момент постановки
+    этапа и отдаёт его раннеру через ``take_summary_glossary``.  Здесь —
+    запасной вариант для прямого вызова раннера.
+    """
+    settings = app.state.settings
+    source = (job.summary_glossary or settings.summary_glossary or "none").strip()
+    store = app.state.jobs.glossary
+    try:
+        return {
+            "source": source,
+            "label": store.label_for(source),
+            "entries": store.snapshot(source),
+        }
+    except GlossarySourceError as exc:
+        raise LLMError(str(exc)) from exc
 
 
 def make_summary_runner(app: Any) -> Any:
@@ -227,6 +262,9 @@ def make_summary_runner(app: Any) -> Any:
         text = job.text_speakers.strip() or job.text
         if not text.strip():
             raise ValueError("Транскрипт пуст.")
+        snapshot = manager.take_summary_glossary(job_id) or _glossary_snapshot_fallback(
+            app, job
+        )
         settings = app.state.settings
         kind = settings.llm_provider
         if kind == "llamacpp-local":
@@ -244,8 +282,10 @@ def make_summary_runner(app: Any) -> Any:
             def summary_progress(value: float, phase: str) -> None:
                 progress(0.22 + 0.78 * max(0.0, min(value, 1.0)), phase)
 
-            return _summarize_text(app, text, summary_progress)
-        return _summarize_text(app, text, progress)
+            return _summarize_text(
+                app, text, summary_progress, glossary_snapshot=snapshot
+            )
+        return _summarize_text(app, text, progress, glossary_snapshot=snapshot)
 
     return runner
 
@@ -418,18 +458,50 @@ def summarize_preview(request: Request) -> dict[str, Any]:
 
     Возвращает собранный промпт (системный + пользовательский) для проверки
     кастомного промпта из настроек без запуска LLM.  При кастомном промпте
-    JSON-схема не применяется: модель отвечает свободным текстом.
+    JSON-схема не применяется: модель отвечает свободным текстом.  Промпт
+    включает и блок справочника терминов (выбранный в настройках вариант
+    словаря; если он не помещается в бюджет — как при отборе, по совпадению).
     """
     settings = request.app.state.settings
-    from airec.llm.providers import _summary_messages
+    from airec.glossary.select import render_glossary_block, select_entries
+    from airec.llm.providers import _summary_messages, estimate_tokens
 
+    source = (settings.summary_glossary or "none").strip()
+    glossary_report: dict[str, Any] = {"source": source, "total": 0, "passed": 0}
+    try:
+        entries = request.app.state.jobs.glossary.snapshot(source)
+        glossary_report["label"] = request.app.state.jobs.glossary.label_for(source)
+    except GlossarySourceError as exc:
+        # Предпросмотр не должен падать из-за удалённого комплекта —
+        # показываем причину, промпт собираем без справочника.
+        glossary_report["label"] = None
+        glossary_report["error"] = str(exc)
+        entries = []
+    glossary_block = ""
+    if entries:
+        glossary_report["total"] = len(entries)
+        if estimate_tokens(render_glossary_block(entries)) > _glossary_budget(
+            settings.llm_ctx_size
+        ):
+            selected = select_entries(
+                entries, "…текст задачи…", budget_tokens=_glossary_budget(
+                    settings.llm_ctx_size
+                )
+            )
+            glossary_report["passed"] = len(selected)
+            glossary_report["partial"] = len(selected) < len(entries)
+            glossary_block = render_glossary_block(selected)
+        else:
+            glossary_report["passed"] = len(entries)
+            glossary_block = render_glossary_block(entries)
     custom = bool(settings.summary_prompt.strip())
     messages = _summary_messages(
-        "…текст задачи…", instructions=settings.summary_prompt
+        "…текст задачи…", instructions=settings.summary_prompt, glossary=glossary_block
     )
     return {
         "custom_prompt": settings.summary_prompt,
         "uses_custom_prompt": custom,
         "messages": messages,
         "schema_is_fixed": not custom,
+        "glossary": glossary_report,
     }

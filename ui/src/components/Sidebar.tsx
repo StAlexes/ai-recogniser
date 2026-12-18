@@ -15,7 +15,7 @@ import {
 import { hasDesktopBridge, minimizeToTray, quitApp } from '../desktop';
 import { StatusDot } from './StatusDot';
 
-export type PageKey = 'queue' | 'knowledge' | 'settings' | 'models';
+export type PageKey = 'queue' | 'glossary' | 'settings' | 'models';
 
 interface NavItem {
   key: PageKey;
@@ -25,7 +25,7 @@ interface NavItem {
 
 const NAV_ITEMS: readonly NavItem[] = [
   { key: 'queue', label: 'Очередь', icon: <ListRegular /> },
-  { key: 'knowledge', label: 'База знаний', icon: <BookOpenRegular /> },
+  { key: 'glossary', label: 'Словарь терминов', icon: <BookOpenRegular /> },
   { key: 'settings', label: 'Настройки', icon: <SettingsRegular /> },
 ];
 

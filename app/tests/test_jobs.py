@@ -116,6 +116,26 @@ def test_manager_transcribes_and_persists(tmp_path: Path) -> None:
     restored.shutdown()
 
 
+def test_manager_accepts_wmv(tmp_path: Path) -> None:
+    # WMV проходит белый список и конвейер; фейковый транскрайбер подменяет
+    # и конвертацию в WAV (реальный путь тестируется через ffmpeg), поэтому
+    # разрешение ffmpeg тоже отключаем — без него менеджер тянет загрузку
+    # рантайма из сети.
+    paths = paths_for(tmp_path)
+    manager = JobManager(paths, lambda: Settings(), transcriber=fake_transcriber)
+    manager._resolve_ffmpeg = lambda source, progress=None, cancel=None: None
+    upload = tmp_path / "meeting.wmv"
+    upload.write_bytes(b"ASF mock video payload")
+
+    job = manager.submit(upload, "meeting.wmv", "gigaam-v3-e2e-ctc")
+    finished = wait_done(manager, job.id)
+
+    assert finished.status == "done"
+    assert finished.text == "Привет, это тестовая расшифровка."
+    assert manager.get(job.id).filename == "meeting.wmv"
+    manager.shutdown()
+
+
 def test_manager_starts_paused_job_manually(tmp_path: Path) -> None:
     paths = paths_for(tmp_path)
     settings = Settings(recognize_immediately=False)

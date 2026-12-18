@@ -1616,7 +1616,7 @@ textarea {
 }
 
 /* --------------------------------------------------------------------------
-   Knowledge base
+   Словарь терминов (подсказки для саммари)
    -------------------------------------------------------------------------- */
 
 .kb-hero {
@@ -1624,6 +1624,127 @@ textarea {
   align-items: flex-start;
   gap: 18px;
   padding: 24px;
+}
+
+.glossary-tabs {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.glossary-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.glossary-filter {
+  flex: 1;
+  min-width: 240px;
+  max-width: 420px;
+}
+
+.glossary-toolbar-note {
+  flex: 1;
+  min-width: 240px;
+  margin: 0;
+  color: var(--colorNeutralForeground3, var(--text-3));
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.glossary-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 18px;
+}
+
+.glossary-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.glossary-field > span {
+  color: var(--colorNeutralForeground2, var(--text-2));
+  font-size: 12.5px;
+}
+
+.glossary-members {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--colorNeutralStroke1, var(--line));
+  border-radius: 8px;
+}
+
+.glossary-members legend {
+  padding: 0 6px;
+  color: var(--colorNeutralForeground2, var(--text-2));
+  font-size: 12px;
+}
+
+.glossary-editor-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.glossary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.glossary-item {
+  padding: 14px 16px;
+}
+
+.glossary-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.glossary-term {
+  overflow: hidden;
+  color: var(--colorNeutralForeground1, var(--text-1));
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.glossary-item-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.glossary-variants {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 7px 0 0;
+  color: var(--colorNeutralForeground3, var(--text-3));
+  font-size: 12px;
+}
+
+.glossary-note {
+  margin: 7px 0 0;
+  color: var(--colorNeutralForeground2, var(--text-2));
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
 .kb-hero-icon {
@@ -1665,108 +1786,6 @@ textarea {
   line-height: 1.45;
 }
 
-.kb-status-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 20px;
-  margin-top: 12px;
-  color: var(--colorNeutralForeground3, var(--text-3));
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.kb-status-grid code {
-  color: var(--colorNeutralForeground1, var(--text-1));
-  font-family: var(--fontFamilyMonospace, "Cascadia Mono", Consolas, monospace);
-  font-size: 11.5px;
-}
-
-.kb-status-error {
-  color: var(--colorPaletteRedForeground2, #b10e1c);
-}
-
-.rag-search {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 14px;
-  padding: 12px;
-}
-
-.rag-search-input {
-  flex: 1;
-  min-width: 260px;
-}
-
-.rag-search-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.rag-answer {
-  margin-top: 14px;
-  padding: 16px;
-}
-
-.rag-answer-text {
-  margin: 8px 0 0;
-  color: var(--colorNeutralForeground1, var(--text-1));
-  font-size: 13.5px;
-  line-height: 1.6;
-  white-space: pre-wrap;
-}
-
-.rag-results {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 16px;
-}
-
-.rag-results-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.rag-source {
-  padding: 14px 16px;
-}
-
-.rag-source-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.rag-source-name {
-  overflow: hidden;
-  color: var(--colorNeutralForeground1, var(--text-1));
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.rag-source-breadcrumb {
-  margin: 5px 0 0;
-  color: var(--colorNeutralForeground3, var(--text-3));
-  font-size: 11.5px;
-  line-height: 1.4;
-}
-
-.rag-source-text {
-  max-height: 240px;
-  margin: 9px 0 0;
-  overflow: auto;
-  color: var(--colorNeutralForeground2, var(--text-2));
-  font-size: 12.5px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-}
 
 .kb-grid {
   display: grid;
@@ -2087,13 +2106,24 @@ textarea {
   width: 280px;
 }
 
-.settings-control-rag {
+.settings-control-wide {
   width: 300px;
   max-width: 100%;
 }
 
-.settings-control-rag-k {
+.settings-control-num {
   width: 110px;
+}
+
+/* Селектор словаря саммари + кнопка перехода на страницу словаря. */
+.settings-control-glossary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-control-glossary .fui-Dropdown {
+  width: 220px;
 }
 
 .settings-input-wide {
@@ -2551,12 +2581,12 @@ textarea {
     width: 100%;
   }
 
-  .settings-control-rag,
-  .settings-control-rag-k {
+  .settings-control-wide,
+  .settings-control-num {
     width: 100%;
   }
 
-  .rag-search-input {
+  .glossary-filter {
     min-width: 100%;
   }
 

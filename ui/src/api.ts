@@ -37,6 +37,8 @@ export interface Settings {
   llm_gpu_layers: number;
   summarize_enabled: boolean;
   summary_prompt: string;
+  /** Какой словарь терминов подсказывать саммари: all | none | set:<id>. */
+  summary_glossary: string;
   vad_enabled: boolean;
   vad_max_segment_s: number;
   diarize_enabled: boolean;
@@ -45,9 +47,6 @@ export interface Settings {
   diarize_profile: string;
   recognize_immediately: boolean;
   max_concurrent_jobs: number;
-  rag_enabled: boolean;
-  rag_url: string;
-  rag_k: number;
 }
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled';
@@ -62,6 +61,8 @@ export interface JobStage {
   elapsed_s: number | null;
   /** ISO-время старта этапа (null, если этап не выполняется). */
   started_at: string | null;
+  /** Отчёт о применённом словаре терминов (только у этапа summary). */
+  glossary?: GlossaryReport | null;
 }
 
 export type JobStages = Record<StageKey, JobStage>;
@@ -89,6 +90,8 @@ export interface JobSummary {
   stages: JobStages;
   /** Переопределение группы гиперпараметров диаризации ("" = глобальный). */
   diarize_profile?: string;
+  /** Переопределение словаря терминов саммари ("" = глобальный). */
+  summary_glossary?: string;
 }
 
 export interface JobSegment {
@@ -116,39 +119,35 @@ export interface JobsResponse {
   total: number;
 }
 
-export interface RagStatus {
-  enabled: boolean;
-  configured_url: string;
-  reachable: boolean;
-  latency_ms: number | null;
-  chunks: number | null;
-  indexing: boolean | null;
-  gen_model: string | null;
-  error: string | null;
+/** Термин словаря: каноническое написание + варианты распознавания. */
+export interface GlossaryEntry {
+  id: string;
+  term: string;
+  variants: string[];
+  note: string;
+  created_at: string;
+  updated_at: string;
 }
 
-export interface RagSource {
-  id?: number;
+/** Комплект терминов под узкую тему (список id записей). */
+export interface GlossarySet {
+  id: string;
+  name: string;
+  entry_ids: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+/** Отчёт о словаре, применённом в саммари (метка этапа в UI). */
+export interface GlossaryReport {
   source: string;
-  breadcrumb: string;
-  text: string;
-  position?: number;
-  score?: number;
-  dense?: number;
-  lexical?: number;
-  exact?: boolean | string;
-  match?: string;
-}
-
-export interface RagSearchResponse {
-  query: string;
-  results: RagSource[];
-}
-
-export interface RagAskResponse {
-  question: string;
-  answer: string;
-  sources: RagSource[];
+  label: string | null;
+  total?: number;
+  /** Сколько терминов реально ушло в промпты (худший вызов). */
+  passed?: number;
+  partial?: boolean;
+  mode?: string;
+  error?: string;
 }
 
 export interface HealthResponse {
@@ -252,7 +251,7 @@ const API_BASE = resolveBaseUrl();
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 interface RequestOptions {
-  method?: 'GET' | 'PUT' | 'POST';
+  method?: 'GET' | 'PUT' | 'POST' | 'DELETE';
   body?: unknown;
   timeoutMs?: number;
 }
@@ -425,26 +424,78 @@ export function setJobDiarizeProfile(
   );
 }
 
-export function getRagStatus(): Promise<RagStatus> {
-  return request<RagStatus>('/api/v1/rag/status', { timeoutMs: 8_000 });
+// --------------------------------------------------------------------------- //
+// Словарь терминов саммари (локальная замена базы знаний)
+// --------------------------------------------------------------------------- //
+
+export function getGlossaryEntries(): Promise<{ items: GlossaryEntry[] }> {
+  return request<{ items: GlossaryEntry[] }>('/api/v1/glossary/entries');
 }
 
-export function searchRag(query: string, k?: number): Promise<RagSearchResponse> {
-  const params = new URLSearchParams({ q: query });
-  if (k !== undefined) {
-    params.set('k', String(k));
-  }
-  return request<RagSearchResponse>(`/api/v1/rag/search?${params.toString()}`, {
-    timeoutMs: 50_000,
-  });
-}
-
-export function askRag(question: string, k?: number): Promise<RagAskResponse> {
-  return request<RagAskResponse>('/api/v1/rag/ask', {
+export function createGlossaryEntry(
+  entry: Pick<GlossaryEntry, 'term' | 'variants' | 'note'>,
+): Promise<GlossaryEntry> {
+  return request<GlossaryEntry>('/api/v1/glossary/entries', {
     method: 'POST',
-    body: { question, ...(k === undefined ? {} : { k }) },
-    timeoutMs: 250_000,
+    body: entry,
   });
+}
+
+export function updateGlossaryEntry(
+  id: string,
+  entry: Pick<GlossaryEntry, 'term' | 'variants' | 'note'>,
+): Promise<GlossaryEntry> {
+  return request<GlossaryEntry>(
+    `/api/v1/glossary/entries/${encodeURIComponent(id)}`,
+    { method: 'PUT', body: entry },
+  );
+}
+
+export function deleteGlossaryEntry(id: string): Promise<{ id: string }> {
+  return request<{ id: string }>(
+    `/api/v1/glossary/entries/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+  );
+}
+
+export function getGlossarySets(): Promise<{ items: GlossarySet[] }> {
+  return request<{ items: GlossarySet[] }>('/api/v1/glossary/sets');
+}
+
+export function createGlossarySet(
+  set: Pick<GlossarySet, 'name' | 'entry_ids'>,
+): Promise<GlossarySet> {
+  return request<GlossarySet>('/api/v1/glossary/sets', {
+    method: 'POST',
+    body: set,
+  });
+}
+
+export function updateGlossarySet(
+  id: string,
+  set: Pick<GlossarySet, 'name' | 'entry_ids'>,
+): Promise<GlossarySet> {
+  return request<GlossarySet>(`/api/v1/glossary/sets/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: set,
+  });
+}
+
+export function deleteGlossarySet(id: string): Promise<{ id: string }> {
+  return request<{ id: string }>(`/api/v1/glossary/sets/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+/** Сохранить переопределение словаря саммари на задании ("" = глобальный). */
+export function setJobSummaryGlossary(
+  jobId: string,
+  summaryGlossary: string,
+): Promise<JobDetail> {
+  return request<JobDetail>(
+    `/api/v1/jobs/${encodeURIComponent(jobId)}/summary-glossary`,
+    { method: 'PUT', body: { summary_glossary: summaryGlossary }, timeoutMs: 15_000 },
+  );
 }
 
 export function getJobs(): Promise<JobsResponse> {
@@ -484,11 +535,18 @@ export function stageAction(
   jobId: string,
   stage: StageKey,
   action: StageAction,
-  options?: { diarizeProfile?: string | null },
+  options?: { diarizeProfile?: string | null; summaryGlossary?: string | null },
 ): Promise<JobDetail> {
   const body =
-    options && options.diarizeProfile !== undefined
-      ? { diarize_profile: options.diarizeProfile }
+    options && (options.diarizeProfile !== undefined || options.summaryGlossary !== undefined)
+      ? {
+          ...(options.diarizeProfile !== undefined
+            ? { diarize_profile: options.diarizeProfile }
+            : {}),
+          ...(options.summaryGlossary !== undefined
+            ? { summary_glossary: options.summaryGlossary }
+            : {}),
+        }
       : undefined;
   return request<JobDetail>(
     `/api/v1/jobs/${encodeURIComponent(jobId)}/stages/${stage}/${action}`,

@@ -11,7 +11,7 @@ import type { PageKey } from './components/Sidebar';
 import { useAppTheme } from './hooks/useAppTheme';
 import { useCoreStatus } from './hooks/useCoreStatus';
 import { JobPage } from './pages/JobPage';
-import { KnowledgePage } from './pages/KnowledgePage';
+import { GlossaryPage } from './pages/GlossaryPage';
 import { ModelsPage } from './pages/ModelsPage';
 import { QueuePage } from './pages/QueuePage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -21,7 +21,7 @@ const FALLBACK_VERSION = '0.1.0-dev';
 
 const PAGE_TITLES: Record<PageKey, string> = {
   queue: 'Очередь',
-  knowledge: 'База знаний',
+  glossary: 'Словарь терминов',
   settings: 'Настройки',
   models: 'Менеджер ИИ-моделей',
 };
@@ -192,8 +192,8 @@ export function App() {
         ) : (
           <QueuePage onAuthError={handleAuthError} onOpenJob={openJob} />
         );
-      case 'knowledge':
-        return <KnowledgePage onAuthError={handleAuthError} />;
+      case 'glossary':
+        return <GlossaryPage onAuthError={handleAuthError} />;
       case 'settings':
         return (
           <SettingsPage
@@ -202,6 +202,9 @@ export function App() {
             scrollContainerRef={mainRef}
             onManageModels={() => {
               navigate('models');
+            }}
+            onOpenGlossary={() => {
+              navigate('glossary');
             }}
           />
         );

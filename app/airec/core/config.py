@@ -79,6 +79,12 @@ class Settings(BaseModel):
     # пользователя (разделы, списки, таблицы).
     summary_prompt: str = ""
 
+    # Какой словарь терминов подсказывать модели саммари: "all" — весь
+    # справочник, "none" — без подсказок, "set:<id>" — конкретный комплект.
+    # Отдельное задание может переопределить это значение
+    # (колонка jobs.summary_glossary).
+    summary_glossary: str = "all"
+
     # Long recordings are split into speech segments with Silero VAD.  The
     # segment cap is deliberately far below GigaAM's positional limit (~200 s).
     vad_enabled: bool = True
@@ -96,12 +102,6 @@ class Settings(BaseModel):
     # ID группы из диаризационного YAML-конфига; каждое задание может
     # переопределить её своим значением (колонка jobs.diarize_profile).
     diarize_profile: str = "meeting"
-
-    # ragkb runs as a separate, local HTTP service.  It is optional: when it is
-    # unavailable, transcription and the rest of the core keep working.
-    rag_enabled: bool = True
-    rag_url: str = "http://127.0.0.1:8000"
-    rag_k: int = Field(default=5, ge=1, le=20)
 
     # Automatically start recognition when a file is added via drag-drop or
     # context menu.  When disabled, files are queued but not started until the
@@ -173,6 +173,17 @@ class Settings(BaseModel):
                 '{"reasoning_effort": "low"}'
             )
         return self
+
+    @model_validator(mode="after")
+    def _validate_summary_glossary(self) -> Settings:
+        """Вариант словаря саммари: "all", "none" или "set:<id>"."""
+        value = self.summary_glossary.strip()
+        if value in {"", "none", "all"} or value.startswith("set:"):
+            self.summary_glossary = value or "none"
+            return self
+        raise ValueError(
+            "Словарь саммари: ожидается \"all\", \"none\" или \"set:<id>\"."
+        )
 
 
 def load_settings(path: Path) -> Settings:

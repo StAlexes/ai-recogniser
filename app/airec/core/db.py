@@ -15,9 +15,11 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from airec.glossary.store import GlossaryStore
+
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 # All Job dataclass fields that are persisted, in column order.
 JOB_COLUMNS = (
@@ -53,6 +55,9 @@ JOB_COLUMNS = (
     # original location is unknown) — added in schema v6.  The job no longer
     # keeps a copy of the source file, so restarts read from this location.
     "original_path",
+    # Per-job override of the summary glossary source ("" = use the global
+    # setting; "none", "all" or "set:<id>") — added in schema v7.
+    "summary_glossary",
 )
 
 # Columns that may be missing in databases created by older releases.
@@ -73,6 +78,8 @@ JOB_COLUMN_MIGRATIONS: dict[str, str] = {
     "diarize_profile": "TEXT NOT NULL DEFAULT ''",
     # Absolute path of the original file outside the job folder (schema v6).
     "original_path": "TEXT",
+    # Per-job summary glossary override ("" = use the global setting).
+    "summary_glossary": "TEXT NOT NULL DEFAULT ''",
 }
 
 CREATE_JOBS_TABLE = """
@@ -104,7 +111,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     segment_count INTEGER NOT NULL DEFAULT 0,
     stages TEXT,
     diarize_profile TEXT NOT NULL DEFAULT '',
-    original_path TEXT
+    original_path TEXT,
+    summary_glossary TEXT NOT NULL DEFAULT ''
 );
 """
 
@@ -125,6 +133,9 @@ class Database:
         self._lock = threading.RLock()
         self._conn = self._connect()
         self._init_schema()
+        # Словарь терминов живёт в той же базе; таблицы создаются
+        # идемпотентно при первом открытии.
+        self._glossary = GlossaryStore(self._conn, self._lock)
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self._path), isolation_level=None, check_same_thread=False)
@@ -162,6 +173,11 @@ class Database:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+    @property
+    def glossary(self) -> GlossaryStore:
+        """Хранилище словаря терминов (общее соединение и блокировка)."""
+        return self._glossary
 
     # ------------------------------------------------------------------ #
     # Jobs
@@ -208,7 +224,8 @@ class Database:
                     segment_count=excluded.segment_count,
                     stages=excluded.stages,
                     diarize_profile=excluded.diarize_profile,
-                    original_path=excluded.original_path
+                    original_path=excluded.original_path,
+                    summary_glossary=excluded.summary_glossary
                 """,
                 values,
             )

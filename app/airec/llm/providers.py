@@ -152,7 +152,11 @@ def _summary_response_format() -> dict[str, Any]:
 
 
 def _summary_messages(
-    text: str, *, instructions: str = "", freeform: bool | None = None
+    text: str,
+    *,
+    instructions: str = "",
+    freeform: bool | None = None,
+    glossary: str = "",
 ) -> list[dict[str, str]]:
     """Build chat messages for a summary request.
 
@@ -165,19 +169,30 @@ def _summary_messages(
     *freeform* — явное переключение режима для map/reduce-вызовов, где
     инструкция уже вшита в *text*: ``True`` принудительно снимает JSON-режим,
     ``None`` выводит его из наличия *instructions*.
+
+    *glossary* — готовый блок справочника терминов (см.
+    :mod:`airec.glossary.select`); подставляется перед текстом в обоих
+    режимах как справочные данные, не как инструкция пользователя.
     """
     use_freeform = bool(instructions.strip()) if freeform is None else freeform
+    block = glossary.strip()
+    glossary_prefix = (
+        f"{block}\n\n" if block else ""
+    )
     if use_freeform:
         head = instructions.strip()
         user = (
-            f"{head}\n\n" if head else ""
-        ) + "Текст:\n---\n" + text + "\n---\n"
+            glossary_prefix
+            + (f"{head}\n\n" if head else "")
+            + "Текст:\n---\n" + text + "\n---\n"
+        )
         return [
             {"role": "system", "content": DEFAULT_SUMMARY_SYSTEM_FREEFORM},
             {"role": "user", "content": user},
         ]
     user = (
-        f"{DEFAULT_SUMMARY_TASK}\n\n"
+        glossary_prefix
+        + f"{DEFAULT_SUMMARY_TASK}\n\n"
         "Текст:\n---\n" + text + "\n---\n\n"
         "Верни JSON строго со схемой ниже, без лишних ключей и markdown:\n"
         f"{SUMMARY_SCHEMA}\n"
@@ -270,6 +285,7 @@ class LLMProvider(ABC):
         language: str = "ru",
         instructions: str = "",
         freeform: bool | None = None,
+        glossary: str = "",
     ) -> dict[str, Any]:
         """Produce structured summary of *text*.
 
@@ -278,6 +294,7 @@ class LLMProvider(ABC):
         свободным текстом (``custom: True``), без навязанной JSON-схемы.
         *freeform* — явное переключение свободного режима для map/reduce,
         где инструкция уже вшита в *text*.
+        *glossary* — готовый блок справочника терминов перед текстом.
         """
         ...
 
@@ -687,9 +704,10 @@ class LlamaCppProvider(LLMProvider):
         language: str = "ru",
         instructions: str = "",
         freeform: bool | None = None,
+        glossary: str = "",
     ) -> dict[str, Any]:
         messages = _summary_messages(
-            text, instructions=instructions, freeform=freeform
+            text, instructions=instructions, freeform=freeform, glossary=glossary
         )
         # Кастомный промпт отвечает свободным текстом: грамматика JSON-схемы
         # физически не позволяет модели оформить саммари разделами/таблицами,
@@ -1004,9 +1022,10 @@ class ExternalProvider(LLMProvider):
         language: str = "ru",
         instructions: str = "",
         freeform: bool | None = None,
+        glossary: str = "",
     ) -> dict[str, Any]:
         messages = _summary_messages(
-            text, instructions=instructions, freeform=freeform
+            text, instructions=instructions, freeform=freeform, glossary=glossary
         )
         # Кастомный промпт отвечает свободным текстом: json_schema ломает
         # оформление из промпта (разделы/таблицы), ограничение — только для
