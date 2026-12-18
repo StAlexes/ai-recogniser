@@ -1524,6 +1524,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
             <span className="job-profile-inline" aria-label="Пресет диаризации">
               <span className="job-profile-label">Пресет:</span>
               <Dropdown
+                size="small"
                 aria-label="Пресет диаризации для этой задачи"
                 value={profileLabel}
                 selectedOptions={[profileValue]}
@@ -1544,6 +1545,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
             <span className="job-profile-inline" aria-label="Словарь терминов саммари">
               <span className="job-profile-label">Словарь:</span>
               <Dropdown
+                size="small"
                 aria-label="Словарь терминов для саммари на этой задаче"
                 value={glossaryLabel}
                 selectedOptions={[glossaryValue]}
@@ -1560,6 +1562,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
               </Dropdown>
             </span>
           ) : null}
+          <div className="job-toolbar-buttons">
           {desktop ? (
             <Button
               size="small"
@@ -1645,6 +1648,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
               <span className="job-toolbar-label">Запустить</span>
             </Button>
           ) : null}
+          </div>
         </div>
 
         {job !== null && !reviewMode ? (

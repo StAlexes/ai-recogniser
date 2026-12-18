@@ -939,14 +939,16 @@ textarea {
 }
 
 /* Группы селекторов (пресет диаризации, словарь саммари) — слева в той же
-   линии, растут с окном. Подпись не сжимается: сжимается сам селектор, иначе
-   выпадающий список вылезает из группы и накрывает подпись соседней. */
+   линии, растут с окном. Базис 0: решение о переносе линии принимается по
+   минимальной ширине группы (подпись + селектор), а не по «идеальной» ширине
+   селектора. Минимальную ширину задаёт авто-минимум флекс-элемента: группа не
+   сжимается ниже содержимого, поэтому селектор не вылезает и не накрывает
+   подпись соседней группы. */
 .job-profile-inline {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 1 0;
   margin-right: 12px;
 }
 
@@ -958,10 +960,19 @@ textarea {
 }
 
 .job-profile-inline .fui-Dropdown {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   width: auto;
   min-width: 120px;
   max-width: 560px;
+}
+
+/* Кнопки — единый блок: при переносе уходят вниз целиком, а не по одной. */
+.job-toolbar-buttons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
 }
 
 .job-profile-inline .fui-Dropdown__button {
@@ -2601,22 +2612,9 @@ textarea {
     padding-top: 0;
   }
 
-  .settings-row {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .settings-control,
-  .settings-control-theme,
-  .settings-control-model {
-    width: 100%;
-  }
-
-  .settings-control-wide,
-  .settings-control-num {
-    width: 100%;
-  }
+  /* Строки настроек остаются строками: подпись слева сжимается и переносится
+     внутри себя, контрол справа держит свою ширину — тоглы и селекторы не
+     падают под текст. */
 
   .glossary-filter {
     min-width: 100%;
