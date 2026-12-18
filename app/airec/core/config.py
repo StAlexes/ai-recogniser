@@ -49,7 +49,11 @@ class Settings(BaseModel):
     # Optional path to llama-server.exe (or the folder containing it).  Empty
     # means: use the downloaded runtime, bin next to the app, or PATH.
     llm_server_path: str = ""
-    llm_ctx_size: int = Field(default=4096, ge=512, le=131072)
+    # Контекст llama-server в токенах.  8192 — комфортный минимум для
+    # часовых встреч: при 4096 саммари работает (блоки мельчают
+    # автоматически), но в 2 раза больше вызовов.  Существующие настройки
+    # не мигрируем: уменьшенный блок сам подстраивается под любой ctx.
+    llm_ctx_size: int = Field(default=8192, ge=512, le=131072)
     llm_threads: int = Field(default=0, ge=0, le=256)
     # Устройство вычислений для llama-server: ``cpu`` или ``vulkan`` (GPU —
     # дискретный или интегрированный; Vulkan-сборка скачивается отдельно).

@@ -5,6 +5,13 @@ summarised independently (map), then the block summaries are merged into one
 final structured summary (reduce).  This keeps context within the model's
 context window even for hour-long recordings.
 
+Размер блоков считается в токенах (консервативная эвристика
+:func:`airec.llm.providers.estimate_tokens`), а не в символах: у GGUF-моделей
+русский транскрипт с таймкодами стоит ~0.8 токена на символ, и прежняя оценка
+«2 символа на токен» систематически переполняла контекст.  Если блок всё же не
+влез (HTTP 400 exceed_context_size), он делится пополам и повторяется, поэтому
+саммари гарантированно досчитывается при любом «Размере контекста».
+
 The user-defined summary prompt (``Settings.summary_prompt``) replaces the
 built-in task and unlocks free-form output: the model may use sections, lists
 and tables as the user's instructions demand.  The built-in prompt keeps the
@@ -14,61 +21,90 @@ structured JSON schema (``custom`` flag marks free-form results).
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable
 from typing import Any
 
-from airec.llm.providers import SUMMARY_SCHEMA, LLMError, LLMProvider
+from airec.llm.providers import (
+    SUMMARY_SCHEMA,
+    LLMContextOverflow,
+    LLMError,
+    LLMProvider,
+    estimate_tokens,
+)
 
 log = logging.getLogger(__name__)
 
 # Kept for backwards compatibility: the canonical schema now lives in
 # providers.py next to the prompt builder that uses it.
-__all__ = ["MAX_BLOCK_CHARS", "SUMMARY_SCHEMA", "Summarizer"]
+__all__ = ["MAX_BLOCK_TOKENS", "SUMMARY_SCHEMA", "Summarizer", "estimate_tokens"]
 
-MAX_BLOCK_CHARS = 6000  # rough proxy for token budget per block
+# Абсолютный потолок одного map-блока в токенах: блоки крупнее были бы
+# непредсказуемо долгими (одна генерация на минуту+ даже на быстрых машинах).
+MAX_BLOCK_TOKENS = 12000
+# Ниже этого блока не мельчаем даже при крошечном ctx: лучше один чуть
+# переполненный вызов (его подхватит shrink-retry), чем сотни огрызков.
+MIN_BLOCK_TOKENS = 768
+# Резерв на ответ модели: map-блок — короткий абзац, финальный reduce —
+# полный структурированный JSON (решения/задачи/цитаты по длинной встрече).
+MAP_OUTPUT_RESERVE_TOKENS = 512
+FINAL_OUTPUT_RESERVE_TOKENS = 1100
+MIN_BLOCK_CHARS = 1200  # сколько сырого текста берём в запасной путь map-шага
 
-# Русский текст в среднем ~2.0–2.5 символа на токен; берём консервативные
-# 2.0, чтобы промпт гарантированно влезал в контекст вместе с ответом.
-CHARS_PER_TOKEN = 2.0
-OUTPUT_RESERVE_TOKENS = 700
-MIN_BLOCK_CHARS = 1200
+# Резка по границам предложений с сохранением знаков (? и ! не превращаются
+# в точки — прежний replace портил вопросительные предложения в тексте).
+_SENTENCE_RE = re.compile(r"(?<=[.!?…])\s+")
 
 
-def _chars_budget(ctx_size: int) -> int:
-    """Character budget for a whole prompt under *ctx_size* tokens."""
-    return max(MIN_BLOCK_CHARS, int((ctx_size - OUTPUT_RESERVE_TOKENS) * CHARS_PER_TOKEN))
+def _map_scaffold_tokens(instructions: str) -> int:
+    """Число токенов фиксированной части map-промпта (всё, кроме блока).
 
-
-def _map_scaffold_len(instructions: str) -> int:
-    """Length of the fixed part of a map prompt (everything but the block)."""
+    Кастомная инструкция вшивается в каждый фрагмент, поэтому вычитается из
+    бюджета каждого блока.
+    """
     if instructions.strip():
         sample = _custom_block_prompt(instructions, "", 0, 1)
     else:
         sample = _block_summary_prompt("", 0, 1)
-    return len(sample)
+    return estimate_tokens(sample)
 
 
-def _split_into_blocks(text: str, max_chars: int = MAX_BLOCK_CHARS) -> list[str]:
-    """Split *text* into blocks of at most *max_chars* characters on sentence boundaries."""
-    if not text or len(text) <= max_chars:
-        return [text] if text else []
+def _split_into_blocks(text: str, max_tokens: int) -> list[str]:
+    """Split *text* into blocks of at most *max_tokens* (estimated) each.
+
+    Резка по границам предложений; одно предложение длиннее бюджета
+    становится отдельным блоком (его поймает shrink-retry map-шага).
+    """
+    if not text:
+        return []
+    if estimate_tokens(text) <= max_tokens:
+        return [text]
 
     blocks: list[str] = []
     current = ""
-    # Naive sentence split on Russian sentence-final punctuation.
-    for part in text.replace("?", ".").replace("!", ".").split("."):
-        part = part.strip()
-        if not part:
-            continue
-        candidate = (current + ". " + part).strip() if current else part
-        if len(candidate) > max_chars and current:
+    for sentence in _SENTENCE_RE.split(text.strip()):
+        candidate = f"{current} {sentence}".strip() if current else sentence
+        if current and estimate_tokens(candidate) > max_tokens:
             blocks.append(current)
-            current = part
+            current = sentence
         else:
             current = candidate
     if current:
         blocks.append(current)
     return blocks
+
+
+def _split_text_for_retry(text: str) -> list[str]:
+    """Половины блока для повторной обработки при переполнении контекста."""
+    sentences = _SENTENCE_RE.split(text.strip())
+    if len(sentences) < 2:
+        # Одна фраза длиннее бюджета: режем по ближайшему к середине пробелу.
+        cut = text.rfind(" ", 0, len(text) // 2)
+        if cut <= 0:
+            cut = len(text) // 2
+        return [part.strip() for part in (text[:cut], text[cut:]) if part.strip()]
+    half = max(1, len(sentences) // 2)
+    return [" ".join(sentences[:half]).strip(), " ".join(sentences[half:]).strip()]
 
 
 def _block_summary_prompt(block: str, index: int, total: int) -> str:
@@ -139,62 +175,69 @@ class Summarizer:
         """Return structured summary dict for *text*.
 
         *ctx_size* — контекст модели (настройка ``llm_ctx_size``): размер
-        блока и иерархия reduce подстраиваются под него.
+        блока, резерв на ответ и иерархия reduce подстраиваются под него.
         """
         notify = progress or (lambda _value, _phase: None)
         custom = bool(self.instructions)
-        # Бюджет блока: общий бюджет минус «каркас» map-промпта (инструкция
-        # пользователя вшивается в каждый фрагмент).
-        block_chars = min(
-            MAX_BLOCK_CHARS,
-            max(MIN_BLOCK_CHARS, _chars_budget(ctx_size) - _map_scaffold_len(self.instructions)),
+        # Бюджет блока: контекст минус резерв на ответ модели минус «каркас»
+        # map-промпта (инструкция пользователя вшивается в каждый фрагмент).
+        block_tokens = min(
+            MAX_BLOCK_TOKENS,
+            max(
+                MIN_BLOCK_TOKENS,
+                ctx_size - MAP_OUTPUT_RESERVE_TOKENS - _map_scaffold_tokens(self.instructions),
+            ),
         )
-        blocks = _split_into_blocks(text, max_chars=block_chars)
+        blocks = _split_into_blocks(text, max_tokens=block_tokens)
         log.info(
-            "summarising %d chars in %d block(s) (block budget %d chars, ctx %d)",
-            len(text), len(blocks), block_chars, ctx_size,
+            "summarising %d chars in %d block(s) (block budget %d tokens, ctx %d)",
+            len(text), len(blocks), block_tokens, ctx_size,
         )
         notify(0.05, "Подготовка текста")
 
         if len(blocks) == 1:
             notify(0.25, "Генерация саммари")
-            result = self.provider.summarize(
-                text, language=language, instructions=self.instructions
-            )
-            notify(1.0, "Готово")
-            return result
+            try:
+                result = self.provider.summarize(
+                    text, language=language, instructions=self.instructions
+                )
+                notify(1.0, "Готово")
+                return result
+            except LLMContextOverflow:
+                # Целый текст не влез в контекст: вкатываемся в map-конвейер
+                # с половинным бюджетом вместо того, чтобы ронять стадию.
+                blocks = _split_into_blocks(text, max_tokens=block_tokens // 2)
+                if len(blocks) <= 1:
+                    raise
+                log.info(
+                    "single-block summary overflowed; retrying as %d blocks",
+                    len(blocks),
+                )
+                notify(0.1, "Текст не влез в контекст — обрабатываю по частям")
 
         # Map: обработка фрагментов.  С кастомным промптом каждый фрагмент
         # обрабатывается по инструкции пользователя с её же оформлением;
         # встроенный путь сохраняет прежний фиксированный промпт.
         block_summaries: list[str] = []
+        failed = 0
         total = len(blocks)
         for index, block in enumerate(blocks):
             notify(0.1 + 0.7 * (index / max(total, 1)), f"Фрагмент {index + 1} из {total}")
-            map_text = (
-                _custom_block_prompt(self.instructions, block, index, total)
-                if custom
-                else _block_summary_prompt(block, index, total)
-            )
             try:
-                summary = self.provider.summarize(
-                    map_text,
-                    language=language,
-                    # Инструкция уже вшита в map-промпт; свободный режим
-                    # включается явно, чтобы провайдер не навязывал JSON-схему
-                    # (она сломала бы оформление из промпта пользователя).
-                    instructions="",
-                    freeform=True if custom else None,
+                block_text = self._map_step(
+                    block, index, total, custom=custom, language=language
                 )
             except LLMError as exc:
-                # Сбой одного фрагмента не должен ронять всю стадию: на map-
-                # шаге провайдеру нужен лишь связный текст резюме.  Грамматика
-                # llama-server практически исключает такой сценарий; запасной
-                # путь спасает внешних провайдеров без response_format.
+                # Сбой одного фрагмента не роняет стадию (запасной путь —
+                # сырой текст), но если не прошёл ни один — честная ошибка:
+                # «саммари» из сырого транскрипта пользователю не нужно.
+                failed += 1
+                if failed == total:
+                    raise LLMError(
+                        f"Не удалось обработать ни один фрагмент транскрипта: {exc}"
+                    ) from exc
                 log.warning("map block %d failed (%s); using raw text", index, exc)
-                summary = {"tl_dr": block[:1200]}
-            # LlamaCppProvider.summarize returns a dict; flatten to text.
-            block_text = summary.get("tl_dr", "") if isinstance(summary, dict) else str(summary)
+                block_text = block[:MIN_BLOCK_CHARS]
             block_summaries.append(block_text)
 
         # Reduce: объединение в итоговый ответ.
@@ -207,6 +250,45 @@ class Summarizer:
         )
         notify(1.0, "Готово")
         return result
+
+    def _map_step(
+        self, block: str, index: int, total: int, *, custom: bool, language: str
+    ) -> str:
+        """Резюме одного фрагмента; при переполнении контекста — пополам.
+
+        Рекурсия ограничена числом предложений в блоке: переполневшая часть
+        делится на две и обрабатывается отдельно, результаты склеиваются.
+        """
+        map_text = (
+            _custom_block_prompt(self.instructions, block, index, total)
+            if custom
+            else _block_summary_prompt(block, index, total)
+        )
+        try:
+            summary = self.provider.summarize(
+                map_text,
+                language=language,
+                # Инструкция уже вшита в map-промпт; свободный режим
+                # включается явно, чтобы провайдер не навязывал JSON-схему
+                # (она сломала бы оформление из промпта пользователя).
+                instructions="",
+                freeform=True if custom else None,
+            )
+        except LLMContextOverflow:
+            parts = _split_text_for_retry(block)
+            if len(parts) < 2:
+                raise
+            log.info(
+                "map block %d overflowed the context; retrying as %d parts",
+                index,
+                len(parts),
+            )
+            texts = [
+                self._map_step(part, index, total, custom=custom, language=language)
+                for part in parts
+            ]
+            return " ".join(t for t in texts if t)
+        return summary.get("tl_dr", "") if isinstance(summary, dict) else str(summary)
 
     def _reduce(
         self,
@@ -223,27 +305,31 @@ class Summarizer:
         итог.  Сбой самого последнего вызова не роняет стадию: после
         минут работы лучше выдать черновик, чем ошибку.
         """
-        budget = _chars_budget(ctx_size)
-        # Reduce-каркас (с инструкциями) на примере одного пустого резюме;
-        # содержимое промежуточных групп не должно выталкивать промпт за
-        # бюджет: content_cap — предел суммы длин сводок в одной группе.
-        scaffold = len(_reduce_prompt([""], instructions=self.instructions))
-        content_cap = max(400, budget - scaffold)
+        # Токен-бюджет промпта reduce: контекст минус резерв на итоговый
+        # JSON.  Каркас (инструкции и формат) считается на примере одного
+        # пустого резюме; содержимое групп не должно выталкивать промпт
+        # за бюджет.
+        limit = ctx_size - FINAL_OUTPUT_RESERVE_TOKENS
+        scaffold_tokens = estimate_tokens(
+            _reduce_prompt([""], instructions=self.instructions)
+        )
+        content_tokens = max(300, limit - scaffold_tokens)
 
         summaries = list(block_summaries)
         for _round in range(6):  # защитный предел иерархии слияний
-            joined_len = sum(len(s) + 4 for s in summaries) + scaffold
-            if len(summaries) <= 1 or joined_len <= budget:
+            sizes = [estimate_tokens(s) for s in summaries]
+            joined_tokens = sum(sizes) + 5 * len(summaries) + scaffold_tokens
+            if len(summaries) <= 1 or joined_tokens <= limit:
                 break
-            max_len = max(len(s) for s in summaries)
-            if content_cap < 2 * max_len + 8:
+            max_tokens_of = max(sizes)
+            if content_tokens < 2 * max_tokens_of + 10:
                 # Даже пара сводок не влезает: ужимаем их для промежуточного
                 # слияния — слитый ответ модели короче входа.
                 summaries = [
-                    s[: max(200, content_cap // 2 - 4)] for s in summaries
+                    s[: max(200, content_tokens // 2)] for s in summaries
                 ]
                 continue
-            k = max(2, min(len(summaries), content_cap // (max_len + 4)))
+            k = max(2, min(len(summaries), content_tokens // (max_tokens_of + 5)))
             groups = [summaries[i : i + k] for i in range(0, len(summaries), k)]
             log.info(
                 "reduce: %d summaries -> %d intermediate merges (k=%d)",
@@ -260,8 +346,8 @@ class Summarizer:
             # Гарантия прогресса: результат раунда обязан быть короче входа,
             # иначе иерархия не сойдётся (сбой merge вернул сырой текст).
             if sum(len(m) for m in merged) >= sum(len(s) for s in summaries):
-                limit = max(200, content_cap // len(groups) - 4)
-                merged = [m[:limit] for m in merged]
+                limit_chars = max(200, content_tokens // len(groups))
+                merged = [m[:limit_chars] for m in merged]
             summaries = merged
 
         try:

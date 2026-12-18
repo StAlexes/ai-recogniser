@@ -16,14 +16,16 @@ from airec.llm.providers import (
     SUMMARY_JSON_SCHEMA,
     ExternalProvider,
     LlamaCppProvider,
+    LLMContextOverflow,
     LLMError,
     _normalize_summary,
     _parse_json_strict,
     _server_cmd,
     _summary_messages,
     _summary_response_format,
+    estimate_tokens,
 )
-from airec.llm.summary import MAX_BLOCK_CHARS, Summarizer, _split_into_blocks
+from airec.llm.summary import MAX_BLOCK_TOKENS, Summarizer, _split_into_blocks
 
 
 def test_summary_runner_uses_custom_llama_server_without_download(
@@ -576,16 +578,141 @@ class TestMapPhaseSalvage:
 
 
 # -------------------------------------------------------------------------- #
+# Переполнение контекста: блок делится пополам, стадия не падает
+# -------------------------------------------------------------------------- #
+class TestOverflowShrinkRetry:
+    def test_map_block_overflow_is_split_and_retried(self) -> None:
+        """Переполнившийся map-блок делится пополам, обе части обрабатываются,
+        стадия завершается саммари, а не ошибкой."""
+        calls: list[str] = []
+
+        class _OverflowProvider(_FakeProvider):
+            def summarize(
+                self,
+                text: str,
+                *,
+                language: str = "ru",
+                instructions: str = "",
+                freeform: bool | None = None,
+            ) -> dict[str, object]:
+                calls.append(text)
+                if "Фрагмент" in text and len(text) > 3000:
+                    raise LLMContextOverflow(
+                        "request (4807 tokens) exceeds the available context size (4096)"
+                    )
+                return super().summarize(
+                    text, language=language, instructions=instructions, freeform=freeform
+                )
+
+        summarizer = Summarizer(_OverflowProvider())
+        long_text = ". ".join(f"Предложение номер {i} про проект" for i in range(400))
+        result = summarizer.summarize(long_text, ctx_size=4096)
+        assert "tl_dr" in result
+        # Были и переполнившиеся вызовы, и успешные повторные — мельче.
+        assert any(len(t) > 3000 for t in calls)
+        assert any(0 < len(t) <= 3000 for t in calls)
+
+    def test_single_block_overflow_falls_back_to_map(self) -> None:
+        """Текст чуть больше бюджета: одиночный вызов переполнился — стадия
+        автоматически переходит на map-конвейер, а не роняется."""
+        calls: list[str] = []
+
+        class _OverflowProvider(_FakeProvider):
+            def summarize(
+                self,
+                text: str,
+                *,
+                language: str = "ru",
+                instructions: str = "",
+                freeform: bool | None = None,
+            ) -> dict[str, object]:
+                calls.append(text)
+                if len(calls) == 1:
+                    raise LLMContextOverflow("request exceeds the available context size")
+                return super().summarize(
+                    text, language=language, instructions=instructions, freeform=freeform
+                )
+
+        summarizer = Summarizer(_OverflowProvider())
+        text = ". ".join(f"Предложение номер {i} про встречу" for i in range(200))
+        result = summarizer.summarize(text, ctx_size=8192)
+        assert "tl_dr" in result
+        # Первый вызов был одиночным, затем пошли map-фрагменты.
+        assert not calls[0].startswith("Фрагмент")
+        assert any(call.startswith("Фрагмент") for call in calls)
+
+    def test_all_map_blocks_failed_raises_honestly(self) -> None:
+        """Ни один фрагмент не прошёл — стадия падает с ошибкой, а не
+        возвращает «саммари» из сырого транскрипта."""
+        calls: list[str] = []
+
+        class _AllFail(_FakeProvider):
+            def summarize(
+                self,
+                text: str,
+                *,
+                language: str = "ru",
+                instructions: str = "",
+                freeform: bool | None = None,
+            ) -> dict[str, object]:
+                calls.append(text)
+                if "Фрагмент" in text:
+                    raise LLMError("внешний LLM вернул HTTP 502")
+                return super().summarize(
+                    text, language=language, instructions=instructions, freeform=freeform
+                )
+
+        summarizer = Summarizer(_AllFail())
+        long_text = ". ".join(f"Предложение номер {i} про проект" for i in range(400))
+        with pytest.raises(LLMError, match="ни один фрагмент"):
+            summarizer.summarize(long_text, ctx_size=4096)
+        # Reduce при этом не вызывался: все вызовы — map-промпты.
+        assert calls and all(call.startswith("Фрагмент") for call in calls)
+
+
+# -------------------------------------------------------------------------- #
 # Бюджет контекста: сплит, иерархический reduce, salvage
 # -------------------------------------------------------------------------- #
+class TestTokenEstimate:
+    def test_cyrillic_and_digits_cost_more_than_latin(self) -> None:
+        latin = "a" * 100
+        cyrillic = "а" * 100  # сто кириллических «а»
+        digits = "1" * 100
+        assert estimate_tokens(cyrillic) > estimate_tokens(latin)
+        assert estimate_tokens(digits) > estimate_tokens(latin)
+
+    def test_matches_measured_transcript_density(self) -> None:
+        # Замер на реальной встрече (02.11): промпт из 5548 символов занял
+        # 4807 токенов при ctx 4096 — ~0.8 токена на символ.  Оценка обязана
+        # быть того же порядка и консервативной (не занижать).
+        text = "[12:34] Спикер 1: Обсудили бюджет проекта и сроки. " * 80
+        per_char = estimate_tokens(text) / len(text)
+        assert 0.6 <= per_char <= 1.2, per_char
+
+    def test_empty_text_is_zero(self) -> None:
+        assert estimate_tokens("") == 0
+
+
 class TestContextBudget:
     def test_split_respects_reduced_budget(self) -> None:
         # При меньшем бюджете сплит даёт больше блоков, каждый — в бюджете.
         text = ". ".join(f"Предложение номер {i} про проект" for i in range(400))
-        default = _split_into_blocks(text, max_chars=MAX_BLOCK_CHARS)
-        tight = _split_into_blocks(text, max_chars=1500)
+        default = _split_into_blocks(text, max_tokens=MAX_BLOCK_TOKENS)
+        tight = _split_into_blocks(text, max_tokens=700)
         assert len(tight) > len(default)
-        assert all(len(block) <= 1500 for block in tight)
+        assert all(estimate_tokens(block) <= 700 for block in tight)
+
+    def test_split_preserves_question_and_exclamation_marks(self) -> None:
+        # Прежний сплит заменял ? и ! на точки и портил текст реплик.
+        text = " ".join(
+            f"Утверждение номер {i} записано. Как быть с проектом {i}? "
+            f"Наконец-то решили {i}!" for i in range(300)
+        )
+        blocks = _split_into_blocks(text, max_tokens=600)
+        assert len(blocks) > 1
+        joined = " ".join(blocks)
+        assert "?" in joined and "!" in joined
+        assert ". Как быть" in joined
 
     def test_custom_prompt_shrinks_block_budget(self) -> None:
         # Длинная инструкция вшивается в каждый map-промпт: блоки должны
@@ -618,16 +745,15 @@ class TestContextBudget:
         text = ". ".join(f"Предложение номер {i} map-текст про проект" for i in range(400))
         summarizer.summarize(text, ctx_size=4096)
         assert provider.map_texts
-        # Инвариант фикса: целый map-промпт (инструкция + блок) влезает в
-        # символьный бюджет контекста.  До фикса блоки были до 6000 символов
-        # независимо от длины инструкции и ctx.
-        from airec.llm.summary import _chars_budget, _map_scaffold_len
+        # Инвариант фикса: целый map-промпт (инструкция + блок) укладывается
+        # в токен-бюджет контекста (ctx минус резерв на ответ модели).
+        from airec.llm.summary import MAP_OUTPUT_RESERVE_TOKENS, _map_scaffold_tokens
 
-        budget = _chars_budget(4096)
+        budget = 4096 - MAP_OUTPUT_RESERVE_TOKENS
         for map_text in provider.map_texts:
-            assert len(map_text) <= budget, len(map_text)
-        # И при этом блоки реально мельчали: карта бюджета сработала.
-        assert _map_scaffold_len(long_instructions) > 1000
+            assert estimate_tokens(map_text) <= budget, estimate_tokens(map_text)
+        # И при этом блоки реально мельчали: вычет каркаса сработал.
+        assert _map_scaffold_tokens(long_instructions) > 600
 
     def test_reduce_overflows_into_intermediate_merges(self) -> None:
         # 4 «протокола» фрагментов не влезают в reduce при ctx 4096:
@@ -997,6 +1123,112 @@ class TestExternalProviderExtras:
         health = provider.health()
         assert health["available"] is False
         assert "401" in health["error"]
+
+
+class _SummaryOkResponse:
+    """Штатный 200-ответ со структурированным саммари (для тестов ретраев)."""
+
+    status_code = 200
+
+    def json(self) -> dict[str, object]:
+        import json as _json
+
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": _json.dumps(
+                            {
+                                "tl_dr": "ок",
+                                "topics": [],
+                                "decisions": [],
+                                "action_items": [],
+                                "questions_open": [],
+                                "risks": [],
+                                "quotes": [],
+                            },
+                            ensure_ascii=False,
+                        )
+                    }
+                }
+            ]
+        }
+
+
+class TestExternalTransientRetry:
+    """Шлюз перед сервером саммари рвёт долгие запросы (HTTP 502/503/504 —
+    например, таймаут proxy_read_timeout ~80 с на ai-server), а сам сервер
+    бывает недоступен в момент перезапуска.  Один повтор спасает от разовых
+    сбоев; устойчивая ошибка уходит в стадию читаемым текстом."""
+
+    def test_502_is_retried_once_then_succeeds(self, monkeypatch) -> None:
+        provider = ExternalProvider(base_url="http://127.0.0.1:8000", model="m")
+        monkeypatch.setattr(providers_mod.time, "sleep", lambda _s: None)
+        attempts: list[int] = []
+
+        def fake_post(url, *, json=None, headers=None, **_kwargs):
+            attempts.append(1)
+            if len(attempts) == 1:
+
+                class _Bad:
+                    status_code = 502
+                    text = ""
+
+                    def json(self) -> dict[str, object]:
+                        return {}
+
+                return _Bad()
+            return _SummaryOkResponse()
+
+        monkeypatch.setattr(provider._client, "post", fake_post)
+        result = provider.summarize("Текст")
+        assert result["tl_dr"] == "ок"
+        assert len(attempts) == 2
+
+    def test_502_twice_fails_with_gateway_hint(self, monkeypatch) -> None:
+        provider = ExternalProvider(base_url="http://127.0.0.1:8000", model="m")
+        monkeypatch.setattr(providers_mod.time, "sleep", lambda _s: None)
+
+        def fake_post(url, *, json=None, headers=None, **_kwargs):
+            class _Bad:
+                status_code = 502
+                text = ""
+
+                def json(self) -> dict[str, object]:
+                    return {}
+
+            return _Bad()
+
+        monkeypatch.setattr(provider._client, "post", fake_post)
+        with pytest.raises(LLMError, match="шлюз"):
+            provider.summarize("Текст")
+
+    def test_read_timeout_is_retried_and_wrapped(self, monkeypatch) -> None:
+        provider = ExternalProvider(base_url="http://127.0.0.1:8000", model="m")
+        monkeypatch.setattr(providers_mod.time, "sleep", lambda _s: None)
+        attempts: list[int] = []
+
+        def fake_post(url, *, json=None, headers=None, **_kwargs):
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise httpx.ReadTimeout("timed out")
+            return _SummaryOkResponse()
+
+        monkeypatch.setattr(provider._client, "post", fake_post)
+        result = provider.summarize("Текст")
+        assert result["tl_dr"] == "ок"
+        assert len(attempts) == 2
+
+    def test_persistent_transport_failure_is_readable(self, monkeypatch) -> None:
+        provider = ExternalProvider(base_url="http://127.0.0.1:8000", model="m")
+        monkeypatch.setattr(providers_mod.time, "sleep", lambda _s: None)
+
+        def fake_post(url, *, json=None, headers=None, **_kwargs):
+            raise httpx.ConnectError("connection refused")
+
+        monkeypatch.setattr(provider._client, "post", fake_post)
+        with pytest.raises(LLMError, match="не ответил"):
+            provider.summarize("Текст")
 
 
 class TestCheckExternalModelsEndpoint:

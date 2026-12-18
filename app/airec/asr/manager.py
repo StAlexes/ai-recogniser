@@ -2535,6 +2535,13 @@ class JobManager:
             phase=error[:200] or "Ошибка",
             progress=1.0,
         )
+        # job.json (side-car) синхронизируем сразу: без этого в файле
+        # навсегда остаётся «running» с момента старта, хотя в БД и UI
+        # давно ошибка (finish_summary пишет его через _persist).
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is not None:
+                self._write_job_json(job)
         self._pipeline_finished(job_id)
 
     def shutdown(self) -> None:

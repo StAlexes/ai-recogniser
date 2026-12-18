@@ -28,6 +28,9 @@ log = logging.getLogger(__name__)
 DEFAULT_LLAMA_SERVER_PORT = 11435  # avoid clash with ollama's 11434
 LLAMA_SERVER_STARTUP_TIMEOUT_S = 180.0
 LLAMA_SERVER_REQUEST_TIMEOUT_S = 600.0
+# Пауза перед единственным повтором запроса к внешнему LLM при транзиентном
+# сбое (HTTP 502/503/504, таймаут, обрыв соединения).
+EXTERNAL_RETRY_PAUSE_S = 3.0
 
 # Canonical JSON schema of the summary result.  It is always appended to the
 # prompt by the app and is never under the user's control, so the parsed
@@ -185,6 +188,63 @@ def _summary_messages(
 
 class LLMError(RuntimeError):
     """LLM provider error."""
+
+
+class LLMContextOverflow(LLMError):
+    """Промпт не влез в контекст модели (HTTP 400 exceed_context_size).
+
+    Отдельный подкласс нужен, чтобы саммаризатор мог отреагировать
+    автоматически (разделить блок и повторить), а не ронять стадию.
+    """
+
+
+# ---------------------------------------------------------------------- #
+# Оценка числа токенов
+# ---------------------------------------------------------------------- #
+# У GGUF-моделей (T-lite/Qwen и т.п.) русский транскрипт с таймкодами стоит
+# заметно дороже, чем предполагала прежняя константа CHARS_PER_TOKEN=2.0:
+# замер на реальной встрече дал ~0.8 токена на символ (промпт из 5548
+# символов занял 4807 токенов при ctx 4096).  Оценка ниже намеренно
+# консервативна: лучше нарезать больше мелких блоков, чем переполнить
+# контекст.  Остаточная погрешность ловится shrink-retry в summary.py.
+_TOKEN_WEIGHT_CYRILLIC = 0.9
+_TOKEN_WEIGHT_DIGIT = 0.9
+_TOKEN_WEIGHT_LATIN = 0.4
+_TOKEN_WEIGHT_SPACE = 0.3
+_TOKEN_WEIGHT_PUNCT = 0.5
+_TOKEN_WEIGHT_OTHER = 0.7
+# Сверху накидываем запас: у разных GGUF-токенизаторов плотность гуляет.
+_TOKEN_SAFETY_FACTOR = 1.1
+
+
+def _char_token_weight(ch: str) -> float:
+    code = ord(ch)
+    if 0x0400 <= code <= 0x04FF:  # кириллица
+        return _TOKEN_WEIGHT_CYRILLIC
+    if ch.isdigit():
+        return _TOKEN_WEIGHT_DIGIT
+    if ch.isalpha():
+        return _TOKEN_WEIGHT_LATIN
+    if ch.isspace():
+        return _TOKEN_WEIGHT_SPACE
+    if ch.isprintable():
+        return _TOKEN_WEIGHT_PUNCT
+    return _TOKEN_WEIGHT_OTHER
+
+
+def estimate_tokens(text: str) -> int:
+    """Консервативная оценка числа токенов в *text* (без загрузки токенизатора).
+
+    Калибровка — по замеру реального транскрипта совещания: кириллица и
+    цифры (таймкоды, даты) стоят дорого, латиница дёшево.  Завышение на
+    ~10-30% безопасно: блоки получаются чуть мельче, но переполнений нет.
+    """
+    if not text:
+        return 0
+    total = 0.0
+    for ch in text:
+        total += _char_token_weight(ch)
+    return max(1, int(total * _TOKEN_SAFETY_FACTOR))
 
 
 class LLMProvider(ABC):
@@ -579,10 +639,11 @@ class LlamaCppProvider(LLMProvider):
             ) from exc
         if resp.status_code != 200:
             if resp.status_code == 400 and "exceed_context_size" in resp.text:
-                raise LLMError(
+                raise LLMContextOverflow(
                     "Инструкция для саммари не влезла в контекст модели. "
                     "Увеличьте «Размер контекста» в настройках саммари "
-                    f"(сейчас {self.ctx_size}) — например до {self.ctx_size * 2}."
+                    f"(сейчас {self.ctx_size}) — для длинных встреч "
+                    "рекомендуется 8192."
                 )
             raise LLMError(f"llama-server вернул HTTP {resp.status_code}: {resp.text[:500]}")
         data = resp.json()
@@ -641,6 +702,18 @@ class LlamaCppProvider(LLMProvider):
             ],
             temperature=0.3,
         )
+
+
+def _external_http_error(resp: Any) -> str:
+    """Читаемое сообщение об HTTP-ошибке внешнего провайдера."""
+    text = str(getattr(resp, "text", "") or "")
+    detail = f"внешний LLM вернул HTTP {resp.status_code}: {text[:500]}"
+    if resp.status_code in {502, 503, 504}:
+        detail += (
+            ". Если повторяется — шлюз перед сервером саммари (прокси) рвёт "
+            "долгие запросы: проверьте таймауты прокси на сервере."
+        )
+    return detail
 
 
 class ExternalProvider(LLMProvider):
@@ -716,6 +789,16 @@ class ExternalProvider(LLMProvider):
             headers["Authorization"] = f"Bearer {self.api_key}"
         return headers
 
+    def _post_chat_once(self, payload: dict[str, Any], headers: dict[str, str]) -> Any:
+        """Один POST к /v1/chat/completions; транспортные ошибки — в LLMError."""
+        try:
+            return self._client.post("/v1/chat/completions", json=payload, headers=headers)
+        except httpx.HTTPError as exc:
+            raise LLMError(
+                f"внешний LLM не ответил ({exc}). Проверьте адрес и доступность "
+                "сервера саммари."
+            ) from exc
+
     def _chat(
         self,
         messages: list[dict[str, str]],
@@ -737,7 +820,26 @@ class ExternalProvider(LLMProvider):
             # Не все OpenAI-совместимые серверы поддерживают json_schema;
             # невалидный JSON у внешних провайдеров ловит retry ниже.
             payload["response_format"] = response_format
-        resp = self._client.post("/v1/chat/completions", json=payload, headers=self._headers())
+        headers = self._headers()
+        try:
+            resp = self._post_chat_once(payload, headers)
+        except LLMError:
+            # Один повтор: длинная генерация могла попасть на перезапуск
+            # сервера или короткий сбой сети (VPN/Tailscale).
+            log.warning("внешний LLM не ответил; повтор через %g с", EXTERNAL_RETRY_PAUSE_S)
+            time.sleep(EXTERNAL_RETRY_PAUSE_S)
+            resp = self._post_chat_once(payload, headers)
+        if resp.status_code in {502, 503, 504}:
+            # Шлюз перед сервером (nginx/прокси) рвёт долгие генерации
+            # (таймаут proxy_read_timeout ~80 с): один повтор, прежде чем
+            # ронять стадию.
+            log.warning(
+                "внешний LLM вернул HTTP %s; повтор через %g с",
+                resp.status_code,
+                EXTERNAL_RETRY_PAUSE_S,
+            )
+            time.sleep(EXTERNAL_RETRY_PAUSE_S)
+            resp = self._post_chat_once(payload, headers)
         if resp.status_code != 200:
             # Некоторые серверы (старые ollama) не знают response_format —
             # повторяем без ограничения, парсинг подстрахует нормализация.
@@ -747,13 +849,11 @@ class ExternalProvider(LLMProvider):
                     resp.status_code,
                 )
                 payload.pop("response_format")
-                resp = self._client.post(
-                    "/v1/chat/completions", json=payload, headers=self._headers()
-                )
+                resp = self._post_chat_once(payload, headers)
                 if resp.status_code != 200:
-                    raise LLMError(f"внешний LLM вернул HTTP {resp.status_code}: {resp.text[:500]}")
+                    raise LLMError(_external_http_error(resp))
             else:
-                raise LLMError(f"внешний LLM вернул HTTP {resp.status_code}: {resp.text[:500]}")
+                raise LLMError(_external_http_error(resp))
         data = resp.json()
         return data["choices"][0]["message"]["content"]
 
