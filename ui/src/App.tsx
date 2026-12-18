@@ -203,9 +203,6 @@ export function App() {
             onManageModels={() => {
               navigate('models');
             }}
-            onOpenGlossary={() => {
-              navigate('glossary');
-            }}
           />
         );
       case 'models':

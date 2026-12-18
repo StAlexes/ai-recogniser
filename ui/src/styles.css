@@ -922,10 +922,12 @@ textarea {
 
 .job-toolbar-actions {
   display: flex;
-  /* Селектор слева, кнопки справа — всегда одна линия, без переноса вниз. */
-  flex-wrap: nowrap;
+  /* Селекторы слева, кнопки справа; когда линия не вмещает, хвост
+     переносится вниз, а не наезжает на соседнюю группу. */
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  row-gap: 8px;
 }
 
 .job-toolbar-actions .fui-Button {
@@ -936,7 +938,9 @@ textarea {
   padding: 0;
 }
 
-/* Группа параметров диаризации — слева в той же линии, растёт с окном. */
+/* Группы селекторов (пресет диаризации, словарь саммари) — слева в той же
+   линии, растут с окном. Подпись не сжимается: сжимается сам селектор, иначе
+   выпадающий список вылезает из группы и накрывает подпись соседней. */
 .job-profile-inline {
   display: flex;
   align-items: center;
@@ -950,12 +954,13 @@ textarea {
   color: var(--colorNeutralForeground3, var(--text-3));
   font-size: 12px;
   white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 .job-profile-inline .fui-Dropdown {
   flex: 1 1 auto;
   width: auto;
-  min-width: 180px;
+  min-width: 120px;
   max-width: 560px;
 }
 
@@ -2157,13 +2162,7 @@ textarea {
   width: 110px;
 }
 
-/* Селектор словаря саммари + кнопка перехода на страницу словаря. */
-.settings-control-glossary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
+/* Селектор словаря саммари по умолчанию. */
 .settings-control-glossary .fui-Dropdown {
   width: 220px;
 }
@@ -2567,10 +2566,6 @@ textarea {
      остаются иконки (доступные имена дают aria-label в JobPage). */
   .job-toolbar-actions .job-toolbar-label {
     display: none;
-  }
-
-  .job-profile-inline .fui-Dropdown {
-    min-width: 120px;
   }
 
   /* Страховка: не обрезать ряд, а прокручивать */

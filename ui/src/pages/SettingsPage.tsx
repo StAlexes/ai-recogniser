@@ -15,7 +15,6 @@ import {
 import {
   ArrowClockwiseRegular,
   ArrowLeftRegular,
-  BookOpenRegular,
   DismissRegular,
   EditRegular,
   FolderOpenRegular,
@@ -84,8 +83,6 @@ interface SettingsPageProps {
   onAuthError: () => void;
   onThemeModeChange: (mode: ThemeMode) => void;
   onManageModels: () => void;
-  /** Открыть страницу «Словарь терминов» (управление терминами и комплектами). */
-  onOpenGlossary: () => void;
   /** Скролл-контейнер страницы (`.main-area`) — для возврата из под-видов. */
   scrollContainerRef?: React.RefObject<HTMLElement | null>;
 }
@@ -94,7 +91,6 @@ export function SettingsPage({
   onAuthError,
   onThemeModeChange,
   onManageModels,
-  onOpenGlossary,
   scrollContainerRef,
 }: SettingsPageProps) {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -1539,12 +1535,6 @@ export function SettingsPage({
                       </Option>
                     ))}
                   </Dropdown>
-                  <Button
-                    icon={<BookOpenRegular />}
-                    onClick={onOpenGlossary}
-                  >
-                    Открыть словарь
-                  </Button>
                 </div>
               </div>
             </div>
