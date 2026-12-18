@@ -433,8 +433,15 @@ def apply_titlebar_theme(window: Any, dark: bool) -> bool:
         return False
     try:
         native = getattr(window, "native", None)
-        hwnd = int(native.Handle)
-    except Exception:
+        # Хэндл может быть ещё не создан (форму ещё не показывали); обращение
+        # к .Handle из чужого потока до создания форсирует его — ждём.
+        if native is None or not native.IsHandleCreated:
+            return False
+        # pythonnet: System.IntPtr не конвертируется через int(), только
+        # .ToInt32() — как и сам pywebview (winforms.py: Handle.ToInt32()).
+        hwnd = native.Handle.ToInt32()
+    except Exception as exc:
+        LOG.debug("cannot read the window handle for theming: %s", exc)
         return False
     value = ctypes.c_int(1 if dark else 0)
     # 20 — DWMWA_USE_IMMERSIVE_DARK_MODE; на ранних сборках Windows 10 атрибут
@@ -443,9 +450,13 @@ def apply_titlebar_theme(window: Any, dark: bool) -> bool:
     for attribute in (20, 19):
         try:
             result = ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                hwnd, attribute, ctypes.byref(value), ctypes.sizeof(value)
+                ctypes.c_void_p(hwnd),
+                attribute,
+                ctypes.byref(value),
+                ctypes.sizeof(value),
             )
-        except Exception:
+        except Exception as exc:
+            LOG.debug("DwmSetWindowAttribute(%s) failed: %s", attribute, exc)
             result = 1
         if result == 0:
             break

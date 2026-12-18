@@ -129,9 +129,17 @@ export function takeDroppedPaths(): Array<{ name: string; path: string }> {
  * DWMWA_USE_IMMERSIVE_DARK_MODE on the window handle.
  */
 export function setTitlebarTheme(dark: boolean): void {
-  const bridge = api();
-  if (bridge?.set_titlebar_theme) {
-    void bridge.set_titlebar_theme(dark);
+  const shell = (window as PywebviewWindow).pywebview;
+  if (shell?.api?.set_titlebar_theme) {
+    void shell.api.set_titlebar_theme(dark);
+    return;
+  }
+  if (shell) {
+    // Оболочка есть, но api ещё не инжектирован (pywebview готовит его после
+    // загрузки страницы) — повторяем, когда мост станет готов.
+    window.addEventListener('pywebviewready', () => setTitlebarTheme(dark), {
+      once: true,
+    });
   }
 }
 
