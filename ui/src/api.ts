@@ -150,6 +150,14 @@ export interface GlossaryReport {
   error?: string;
 }
 
+/** Итог импорта терминов из Excel. */
+export interface GlossaryImportReport {
+  added: number;
+  updated: number;
+  skipped: number;
+  errors: Array<{ row: number; error: string }>;
+}
+
 export interface HealthResponse {
   status: string;
   version: string;
@@ -456,6 +464,38 @@ export function deleteGlossaryEntry(id: string): Promise<{ id: string }> {
     `/api/v1/glossary/entries/${encodeURIComponent(id)}`,
     { method: 'DELETE' },
   );
+}
+
+/** Импорт терминов из Excel (.xlsx): multipart, как у загрузки задач. */
+export async function importGlossaryFile(
+  file: File,
+): Promise<GlossaryImportReport> {
+  const form = new FormData();
+  form.append('file', file);
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 30_000);
+  try {
+    const response = await fetch(`${API_BASE}/api/v1/glossary/import`, {
+      method: 'POST',
+      headers: token !== null ? { Authorization: `Bearer ${token}` } : {},
+      credentials: 'same-origin',
+      body: form,
+      signal: controller.signal,
+    });
+    if (response.status === 401) {
+      throw new AuthError();
+    }
+    if (!response.ok) {
+      const detail = await readErrorDetail(response);
+      throw new ApiError(
+        response.status,
+        detail ?? `Импорт не удался (код ${response.status}).`,
+      );
+    }
+    return (await response.json()) as GlossaryImportReport;
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 export function getGlossarySets(): Promise<{ items: GlossarySet[] }> {

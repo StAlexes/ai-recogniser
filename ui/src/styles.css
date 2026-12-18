@@ -1670,6 +1670,18 @@ textarea {
   margin-top: 12px;
 }
 
+/* Файловый ввод импорта открывается кнопкой тулбара. */
+.glossary-import-input {
+  display: none;
+}
+
+/* Ошибки строк в отчёте импорта — компактным списком. */
+.glossary-import-errors {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  font-size: 12px;
+}
+
 .glossary-filter {
   flex: 1;
   min-width: 240px;

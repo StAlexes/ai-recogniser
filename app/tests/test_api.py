@@ -317,3 +317,51 @@ def test_external_models_check_endpoint(tmp_path: Path) -> None:
         payload = response.json()
         assert payload["ok"] is False
         assert payload["error"]
+
+
+def test_glossary_import_xlsx(tmp_path: Path) -> None:
+    from test_glossary import make_xlsx
+
+    sheet_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    with make_client(tmp_path) as client:
+        headers = {"Authorization": f"Bearer {TOKEN}"}
+        # Заголовок пропускается, дубликат обновляется, а не дублируется.
+        data = make_xlsx(
+            [
+                ["Термин", "Варианты", "Пояснение"],
+                ["CAD", "кад, кэд", "САПР"],
+                ["CAD", "кад", ""],
+            ]
+        )
+        response = client.post(
+            "/api/v1/glossary/import",
+            headers=headers,
+            files={"file": ("terms.xlsx", data, sheet_type)},
+        )
+        assert response.status_code == 200
+        report = response.json()
+        assert report["added"] == 1
+        assert report["updated"] == 1
+        assert report["errors"] == []
+        items = client.get("/api/v1/glossary/entries", headers=headers).json()["items"]
+        assert len(items) == 1
+        assert items[0]["term"] == "CAD"
+        assert items[0]["variants"] == ["кад"]
+
+        # Не Excel по расширению — понятная ошибка.
+        response = client.post(
+            "/api/v1/glossary/import",
+            headers=headers,
+            files={"file": ("terms.xls", b"old format", "application/vnd.ms-excel")},
+        )
+        assert response.status_code == 400
+        assert ".xlsx" in response.json()["detail"]
+
+        # Битый файл с правильным расширением — тоже понятная ошибка.
+        response = client.post(
+            "/api/v1/glossary/import",
+            headers=headers,
+            files={"file": ("broken.xlsx", b"not a zip", sheet_type)},
+        )
+        assert response.status_code == 400
+        assert "прочитать" in response.json()["detail"]

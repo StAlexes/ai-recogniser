@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Badge,
   Button,
@@ -13,6 +13,7 @@ import {
 import {
   AddRegular,
   ArrowClockwiseRegular,
+  ArrowUploadRegular,
   BookOpenRegular,
   DeleteRegular,
   DismissRegular,
@@ -28,10 +29,11 @@ import {
   deleteGlossarySet,
   getGlossaryEntries,
   getGlossarySets,
+  importGlossaryFile,
   updateGlossaryEntry,
   updateGlossarySet,
 } from '../api';
-import type { GlossaryEntry, GlossarySet } from '../api';
+import type { GlossaryEntry, GlossaryImportReport, GlossarySet } from '../api';
 import { PageHeader } from '../components/PageHeader';
 
 interface GlossaryPageProps {
@@ -80,6 +82,11 @@ export function GlossaryPage({ onAuthError }: GlossaryPageProps) {
   const [entryDraft, setEntryDraft] = useState<EntryDraft | null>(null);
   const [setDraft, setSetDraft] = useState<SetDraft | null>(null);
   const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importReport, setImportReport] = useState<GlossaryImportReport | null>(
+    null,
+  );
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleAuth = (reason: unknown): boolean => {
     if (reason instanceof AuthError) {
@@ -190,6 +197,24 @@ export function GlossaryPage({ onAuthError }: GlossaryPageProps) {
       if (!handleAuth(reason)) {
         setError(describeError(reason, 'Не удалось удалить термин.'));
       }
+    }
+  };
+
+  const handleImportFile = async (file: File): Promise<void> => {
+    setImporting(true);
+    setError(null);
+    setImportReport(null);
+    try {
+      const report = await importGlossaryFile(file);
+      setImportReport(report);
+      const refreshed = await getGlossaryEntries();
+      setEntries(refreshed.items);
+    } catch (reason: unknown) {
+      if (!handleAuth(reason)) {
+        setError(describeError(reason, 'Не удалось импортировать файл.'));
+      }
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -317,6 +342,47 @@ export function GlossaryPage({ onAuthError }: GlossaryPageProps) {
         </MessageBar>
       ) : null}
 
+      {importReport !== null ? (
+        <MessageBar
+          intent={importReport.errors.length > 0 ? 'warning' : 'success'}
+          className="queue-notice"
+        >
+          <MessageBarBody>
+            Импорт из Excel: добавлено {importReport.added}, обновлено{' '}
+            {importReport.updated}
+            {importReport.skipped > 0
+              ? `, пропущено пустых строк: ${importReport.skipped}`
+              : ''
+            }
+            {importReport.errors.length > 0 ? '.' : ''}
+            {importReport.errors.length > 0 ? (
+              <ul className="glossary-import-errors">
+                {importReport.errors.slice(0, 5).map((item) => (
+                  <li key={item.row}>
+                    Строка {item.row}: {item.error}
+                  </li>
+                ))}
+                {importReport.errors.length > 5 ? (
+                  <li>и ещё {importReport.errors.length - 5}…</li>
+                ) : null}
+              </ul>
+            ) : null}
+          </MessageBarBody>
+          <MessageBarActions
+            containerAction={
+              <Button
+                appearance="transparent"
+                icon={<DismissRegular />}
+                aria-label="Скрыть отчёт импорта"
+                onClick={() => {
+                  setImportReport(null);
+                }}
+              />
+            }
+          />
+        </MessageBar>
+      ) : null}
+
       <div className="glossary-tabs" role="tablist" aria-label="Разделы словаря">
         <Button
           role="tab"
@@ -353,6 +419,32 @@ export function GlossaryPage({ onAuthError }: GlossaryPageProps) {
                 setFilter(data.value);
               }}
             />
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".xlsx,.xlsm"
+              className="glossary-import-input"
+              aria-hidden="true"
+              tabIndex={-1}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file !== undefined) {
+                  void handleImportFile(file);
+                }
+              }}
+            />
+            <Button
+              icon={<ArrowUploadRegular />}
+              disabled={importing}
+              title={
+                'Первый лист Excel: термин | варианты (через запятую) | пояснение. ' +
+                'Существующие термины обновляются.'
+              }
+              onClick={() => importInputRef.current?.click()}
+            >
+              {importing ? 'Импорт…' : 'Импорт из Excel'}
+            </Button>
             <Button
               appearance="primary"
               icon={<AddRegular />}

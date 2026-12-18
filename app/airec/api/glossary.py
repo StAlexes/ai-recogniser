@@ -9,9 +9,9 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from airec.glossary.store import (
@@ -20,6 +20,7 @@ from airec.glossary.store import (
     GlossaryStore,
     GlossaryValidationError,
 )
+from airec.glossary.xlsx import read_xlsx_rows
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/glossary", tags=["glossary"])
@@ -92,6 +93,37 @@ def delete_entry(request: Request, entry_id: str) -> dict[str, Any]:
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
     return {"id": entry_id, "deleted": True}
+
+
+@router.post("/import")
+async def import_entries(
+    request: Request, file: Annotated[UploadFile, File()]
+) -> dict[str, Any]:
+    """Импорт терминов из Excel (.xlsx): термин | варианты | пояснение.
+
+    Первый лист, первая колонка — написание, вторая — варианты распознавания
+    (через запятую/точку с запятой), третья — пояснение.  Строка-заголовок
+    («Термин»/«Term») распознаётся и пропускается.
+    """
+    filename = (file.filename or "").lower()
+    if not filename.endswith((".xlsx", ".xlsm")):
+        raise HTTPException(
+            status_code=400,
+            detail="Нужен файл Excel (.xlsx). Старый формат .xls пересохраните: "
+            "Файл → Сохранить как → Книга Excel (.xlsx).",
+        )
+    data = await file.read()
+    try:
+        rows = read_xlsx_rows(data)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Не удалось прочитать файл: {exc}. Проверьте, что это книга Excel (.xlsx).",
+        ) from exc
+    try:
+        return _store(request).import_rows(rows)
+    except GlossaryValidationError as exc:
+        raise _http_error(exc) from exc
 
 
 @router.get("/sets")

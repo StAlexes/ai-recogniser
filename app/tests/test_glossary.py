@@ -1,8 +1,10 @@
-"""Словарь терминов: хранилище, отбор и передача в саммари."""
+"""Словарь терминов: хранилище, отбор, передача в саммари и импорт из Excel."""
 
 from __future__ import annotations
 
+import io
 import time
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -26,6 +28,7 @@ from airec.glossary.store import (
     GlossaryValidationError,
     GlossaryStore,
 )
+from airec.glossary.xlsx import read_xlsx_rows
 from airec.llm.providers import LLMProvider
 from airec.llm.summary import Summarizer
 
@@ -378,3 +381,150 @@ def test_summary_glossary_override_validation(tmp_path: Path) -> None:
         assert updated.summary_glossary == ""
     finally:
         manager.shutdown()
+
+
+# --------------------------------------------------------------------------- #
+# Импорт из Excel
+# --------------------------------------------------------------------------- #
+MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+
+
+def make_xlsx(rows: list[list[Any]]) -> bytes:
+    """Минимальная xlsx-книга: sharedStrings + один лист.
+
+    None — пропущенная ячейка (проверяет восстановление колонок по ссылкам),
+    int — числовая ячейка, str — текстовая.
+    """
+    strings: list[str] = []
+
+    def sid(value: str) -> int:
+        if value not in strings:
+            strings.append(value)
+        return strings.index(value)
+
+    sheet_rows: list[str] = []
+    for r, row in enumerate(rows, start=1):
+        cells: list[str] = []
+        for c, value in enumerate(row):
+            ref = f"{chr(65 + c)}{r}"
+            if value is None:
+                continue
+            if isinstance(value, int):
+                cells.append(f'<c r="{ref}"><v>{value}</v></c>')
+            else:
+                cells.append(f'<c r="{ref}" t="s"><v>{sid(value)}</v></c>')
+        sheet_rows.append(f'<row r="{r}">{"".join(cells)}</row>')
+
+    parts = {
+        "[Content_Types].xml": (
+            '<?xml version="1.0"?>'
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+            '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>'
+            "</Types>"
+        ),
+        "xl/workbook.xml": (
+            '<?xml version="1.0"?>'
+            f'<workbook xmlns="{MAIN_NS}" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<sheets><sheet name="Лист1" sheetId="1" r:id="rId1"/></sheets></workbook>'
+        ),
+        "xl/_rels/workbook.xml.rels": (
+            '<?xml version="1.0"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" '
+            'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
+            'Target="worksheets/sheet1.xml"/></Relationships>'
+        ),
+        "xl/worksheets/sheet1.xml": (
+            '<?xml version="1.0"?>'
+            f'<worksheet xmlns="{MAIN_NS}">'
+            f'<sheetData>{"".join(sheet_rows)}</sheetData></worksheet>'
+        ),
+        "xl/sharedStrings.xml": (
+            '<?xml version="1.0"?>'
+            f'<sst xmlns="{MAIN_NS}" count="{len(strings)}" uniqueCount="{len(strings)}">'
+            + "".join(f"<si><t>{s}</t></si>" for s in strings)
+            + "</sst>"
+        ),
+    }
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zf:
+        for name, content in parts.items():
+            zf.writestr(name, content)
+    return buffer.getvalue()
+
+
+def test_import_rows_from_xlsx(tmp_path: Path) -> None:
+    store = make_store(tmp_path)
+    rows = read_xlsx_rows(
+        make_xlsx(
+            [
+                ["Термин", "Варианты", "Пояснение"],
+                ["CAD", "кад, кэд", "САПР"],
+                # Пустая первая колонка с текстом рядом — ошибка строки.
+                [None, "лишний текст", ""],
+                # Полностью пустая строка — пропуск.
+                [None, None, None],
+                ["SAP", "", ""],
+                # Числовая ячейка-пояснение и варианты через перенос строки.
+                ["ERP-123", "erp\nеrp", 45],
+            ]
+        )
+    )
+    report = store.import_rows(rows)
+
+    assert report["added"] == 3
+    assert report["updated"] == 0
+    assert report["skipped"] == 1
+    assert report["errors"] == [{"row": 3, "error": "Нет термина в первой колонке."}]
+
+    by_term = {entry["term"]: entry for entry in store.list_entries()}
+    assert by_term["CAD"]["variants"] == ["кад", "кэд"]
+    assert by_term["CAD"]["note"] == "САПР"
+    assert by_term["SAP"]["variants"] == []
+    assert by_term["ERP-123"]["variants"] == ["erp", "еrp"]
+    assert by_term["ERP-123"]["note"] == "45"
+
+
+def test_import_rows_updates_existing_terms(tmp_path: Path) -> None:
+    store = make_store(tmp_path)
+    first = read_xlsx_rows(make_xlsx([["CAD", "кад", "черновик"]]))
+    assert store.import_rows(first)["added"] == 1
+
+    second = read_xlsx_rows(make_xlsx([["Термин"], ["CAD", "кад; кэд", "САПР"]]))
+    report = store.import_rows(second)
+
+    assert report == {"added": 0, "updated": 1, "skipped": 0, "errors": []}
+    entry = next(item for item in store.list_entries() if item["term"] == "CAD")
+    assert entry["variants"] == ["кад", "кэд"]
+    assert entry["note"] == "САПР"
+
+
+def test_import_rows_validation_errors_do_not_stop_import(tmp_path: Path) -> None:
+    store = make_store(tmp_path)
+    rows = read_xlsx_rows(
+        make_xlsx(
+            [
+                ["OK", "вариант", ""],
+                ["x" * 201, "", ""],  # слишком длинный термин
+                ["Годен", "", ""],
+            ]
+        )
+    )
+    report = store.import_rows(rows)
+
+    assert report["added"] == 2
+    assert len(report["errors"]) == 1
+    assert report["errors"][0]["row"] == 2
+    assert "длиннее" in report["errors"][0]["error"]
+
+
+def test_import_rows_too_many(tmp_path: Path) -> None:
+    store = make_store(tmp_path)
+    rows = [[f"T{i}"] for i in range(2001)]
+    with pytest.raises(GlossaryValidationError):
+        store.import_rows(rows)

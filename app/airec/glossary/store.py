@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 import threading
 import uuid
@@ -29,6 +30,12 @@ MAX_VARIANTS = 20
 MAX_VARIANT_CHARS = 200
 MAX_NOTE_CHARS = 1000
 MAX_SET_NAME_CHARS = 100
+MAX_IMPORT_ROWS = 2000
+
+# Разделители вариантов в одной ячейке Excel: запятая, точка с запятой,
+# перенос строки или вертикальная черта.
+_IMPORT_VARIANT_SPLIT = re.compile(r"[;,\n|]+")
+_IMPORT_HEADERS = {"термин", "термины", "term"}
 
 CREATE_GLOSSARY_TABLES = """
 CREATE TABLE IF NOT EXISTS glossary_entries (
@@ -205,6 +212,60 @@ class GlossaryStore:
             self._entry_by_id(entry_id)
             # Связи с комплектами удаляются каскадом (foreign_keys=ON).
             self._conn.execute("DELETE FROM glossary_entries WHERE id = ?", (entry_id,))
+
+    def import_rows(self, rows: list[list[str]]) -> dict[str, Any]:
+        """Импорт терминов из таблицы Excel: термин | варианты | пояснение.
+
+        Варианты в одной ячейке разделяются запятыми, точками с запятой,
+        переносами строк или «|».  Существующие термины (без учёта регистра)
+        обновляются — повторный импорт исправленного файла не плодит дубли,
+        но перезаписывает правки, сделанные в приложении.  Ошибки отдельных
+        строк не прерывают импорт: они возвращаются в отчёте с номерами
+        строк Excel.
+        """
+        report: dict[str, Any] = {"added": 0, "updated": 0, "skipped": 0, "errors": []}
+        if rows and rows[0] and rows[0][0].strip().casefold() in _IMPORT_HEADERS:
+            rows = rows[1:]
+            start_row = 2
+        else:
+            start_row = 1
+        if len(rows) > MAX_IMPORT_ROWS:
+            raise GlossaryValidationError(
+                f"В файле больше {MAX_IMPORT_ROWS} строк — разбейте импорт на части."
+            )
+        with self._lock:
+            for offset, row in enumerate(rows):
+                excel_row = start_row + offset
+                term = row[0].strip() if row else ""
+                if not term:
+                    if any(cell.strip() for cell in row[1:2]):
+                        report["errors"].append(
+                            {"row": excel_row, "error": "Нет термина в первой колонке."}
+                        )
+                    else:
+                        report["skipped"] += 1
+                    continue
+                variants_raw = row[1] if len(row) > 1 else ""
+                note = row[2] if len(row) > 2 else ""
+                variants = [
+                    variant.strip()
+                    for variant in _IMPORT_VARIANT_SPLIT.split(variants_raw)
+                    if variant.strip()
+                ]
+                existing = self._conn.execute(
+                    "SELECT id FROM glossary_entries WHERE term = ? COLLATE NOCASE",
+                    (term,),
+                ).fetchone()
+                try:
+                    if existing is None:
+                        self.create_entry(term, variants, note)
+                        report["added"] += 1
+                    else:
+                        self.update_entry(existing["id"], term, variants, note)
+                        report["updated"] += 1
+                except GlossaryError as exc:
+                    report["errors"].append({"row": excel_row, "error": str(exc)})
+        return report
 
     # ------------------------------------------------------------------ #
     # Комплекты
