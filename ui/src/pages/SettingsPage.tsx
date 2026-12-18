@@ -897,7 +897,8 @@ export function SettingsPage({
                     Автоматически запускать разбор по спикерам
                   </span>
                   <span className="settings-hint">
-                    Помечать сегменты именами спикеров (Спикер 1, Спикер 2…).
+                    Помечать сегменты именами спикеров (Спикер 1, Спикер 2…). Если
+                    выключено, разбор можно запустить кнопкой на странице задачи.
                   </span>
                 </div>
                 <div className="settings-control">
@@ -911,94 +912,90 @@ export function SettingsPage({
                 </div>
               </div>
 
-              {settings.diarize_enabled ? (
-                <>
-                  <div className="settings-row">
-                    <div className="settings-row-text">
-                      <span className="settings-label">Модель диаризации</span>
-                      <span className="settings-hint">{diarizationHint}</span>
-                    </div>
-                    <div className="settings-control settings-control-model">
-                      <Dropdown
-                        aria-label="Модель диаризации"
-                        value={diarizationLabel}
-                        selectedOptions={[diarizationValue]}
-                        onOptionSelect={(_event, data) => {
-                          if (data.optionValue === undefined) {
-                            return;
-                          }
-                          update({
-                            diarize_model: data.optionValue,
-                            ...(data.optionValue === 'custom'
-                              ? {}
-                              : { diarize_model_path: '' }),
-                          });
-                        }}
-                      >
-                        {diarizationOptions.map((option) => (
-                          <Option key={option.value} value={option.value}>
-                            {option.label}
-                          </Option>
-                        ))}
-                      </Dropdown>
-                    </div>
-                  </div>
+              <div className="settings-row">
+                <div className="settings-row-text">
+                  <span className="settings-label">Модель диаризации</span>
+                  <span className="settings-hint">{diarizationHint}</span>
+                </div>
+                <div className="settings-control settings-control-model">
+                  <Dropdown
+                    aria-label="Модель диаризации"
+                    value={diarizationLabel}
+                    selectedOptions={[diarizationValue]}
+                    onOptionSelect={(_event, data) => {
+                      if (data.optionValue === undefined) {
+                        return;
+                      }
+                      update({
+                        diarize_model: data.optionValue,
+                        ...(data.optionValue === 'custom'
+                          ? {}
+                          : { diarize_model_path: '' }),
+                      });
+                    }}
+                  >
+                    {diarizationOptions.map((option) => (
+                      <Option key={option.value} value={option.value}>
+                        {option.label}
+                      </Option>
+                    ))}
+                  </Dropdown>
+                </div>
+              </div>
 
-                  {diarizationValue === 'custom' ? (
-                    <div className="settings-row">
-                      <div className="settings-row-text">
-                        <span className="settings-label">Папка с моделью</span>
-                        <span className="settings-hint">
-                          Локальная папка с одним ONNX-файлом WeSpeaker. Используется
-                          вместо модели из каталога.
-                        </span>
-                      </div>
-                      <div className="settings-control settings-control-wide">
-                        <Input
-                          className="settings-input-wide"
-                          aria-label="Папка с моделью диаризации"
-                          value={settings.diarize_model_path}
-                          placeholder="Например, D:\models\wespeaker"
-                          onChange={(_event, data) => {
-                            update({ diarize_model_path: data.value });
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ) : null}
-
-                  <div className="settings-row">
-                    <div className="settings-row-text">
-                      <span className="settings-label">Пресет</span>
-                      <span className="settings-hint">
-                        Набор настроек под тип записи: совещание, интервью или
-                        конференция. Правки в файле пресетов применяются без
-                        перезапуска.
-                      </span>
-                    </div>
-                    <div className="settings-control settings-control-model">
-                      <Dropdown
-                        aria-label="Пресет диаризации"
-                        value={profileLabel}
-                        selectedOptions={[profileValue]}
-                        disabled={profileGroups.length === 0}
-                        onOptionSelect={(_event, data) => {
-                          if (data.optionValue === undefined) {
-                            return;
-                          }
-                          update({ diarize_profile: data.optionValue });
-                        }}
-                      >
-                        {profileGroups.map((group) => (
-                          <Option key={group.id} value={group.id}>
-                            {group.label}
-                          </Option>
-                        ))}
-                      </Dropdown>
-                    </div>
+              {diarizationValue === 'custom' ? (
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <span className="settings-label">Папка с моделью</span>
+                    <span className="settings-hint">
+                      Локальная папка с одним ONNX-файлом WeSpeaker. Используется
+                      вместо модели из каталога.
+                    </span>
                   </div>
-                </>
+                  <div className="settings-control settings-control-wide">
+                    <Input
+                      className="settings-input-wide"
+                      aria-label="Папка с моделью диаризации"
+                      value={settings.diarize_model_path}
+                      placeholder="Например, D:\models\wespeaker"
+                      onChange={(_event, data) => {
+                        update({ diarize_model_path: data.value });
+                      }}
+                    />
+                  </div>
+                </div>
               ) : null}
+
+              <div className="settings-row">
+                <div className="settings-row-text">
+                  <span className="settings-label">Пресет</span>
+                  <span className="settings-hint">
+                    Набор настроек под тип записи: совещание, интервью или
+                    конференция. Правки в файле пресетов применяются без
+                    перезапуска.
+                  </span>
+                </div>
+                <div className="settings-control settings-control-model">
+                  <Dropdown
+                    aria-label="Пресет диаризации"
+                    value={profileLabel}
+                    selectedOptions={[profileValue]}
+                    disabled={profileGroups.length === 0}
+                    onOptionSelect={(_event, data) => {
+                      if (data.optionValue === undefined) {
+                        return;
+                      }
+                      update({ diarize_profile: data.optionValue });
+                    }}
+                  >
+                    {profileGroups.map((group) => (
+                      <Option key={group.id} value={group.id}>
+                        {group.label}
+                      </Option>
+                    ))}
+                  </Dropdown>
+                </div>
+              </div>
             </div>
           </section>
 
