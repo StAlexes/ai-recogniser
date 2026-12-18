@@ -32,7 +32,7 @@ if not exist "%EXE%" (
 rem Превращаем относительный путь в абсолютный
 for %%F in ("%EXE%") do set "EXE=%%~fF"
 
-set "EXTENSIONS=.mp3 .mp4 .m4a .wav .flac .ogg .opus .mkv .mov .webm .avi"
+set "EXTENSIONS=.mp3 .mp4 .m4a .wav .flac .ogg .opus .wmv .mkv .mov .webm .avi"
 
 echo [AI Recogniser] Регистрация контекстного меню в HKCU...
 

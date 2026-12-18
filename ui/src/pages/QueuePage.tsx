@@ -63,13 +63,14 @@ const ACCEPTED_EXTENSIONS = new Set([
   'flac',
   'ogg',
   'opus',
+  'wmv',
   'mkv',
   'mov',
   'webm',
   'avi',
 ]);
 
-const VIDEO_EXTENSIONS = new Set(['mp4', 'mkv', 'mov', 'webm', 'avi']);
+const VIDEO_EXTENSIONS = new Set(['mp4', 'mkv', 'mov', 'webm', 'avi', 'wmv']);
 
 const ACCEPT_ATTRIBUTE = Array.from(ACCEPTED_EXTENSIONS)
   .map((extension) => `.${extension}`)
@@ -517,7 +518,7 @@ export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
       {rejectedCount > 0 ? (
         <p className="queue-hint" role="status">
           Пропущено файлов: {rejectedCount}. Поддерживаются mp3, mp4, m4a, wav, flac, ogg,
-          opus, mkv, mov, webm и avi.
+          opus, wmv, mkv, mov, webm и avi.
         </p>
       ) : null}
 

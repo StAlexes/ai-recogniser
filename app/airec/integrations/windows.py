@@ -30,6 +30,7 @@ SUPPORTED_EXTENSIONS = (
     ".flac",
     ".ogg",
     ".opus",
+    ".wmv",
     ".mkv",
     ".mov",
     ".webm",

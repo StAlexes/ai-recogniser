@@ -26,6 +26,7 @@ SUPPORTED_EXTENSIONS = {
     ".flac",
     ".ogg",
     ".opus",
+    ".wmv",
     ".mkv",
     ".mov",
     ".webm",
@@ -94,7 +95,7 @@ def prepare_wav(
 
     if ffmpeg is None:
         raise AudioError(
-            "Для mp3/mp4/flac/ogg нужен ffmpeg. Приложение скачивает его "
+            "Для mp3/mp4/wmv/flac/ogg нужен ffmpeg. Приложение скачивает его "
             "автоматически при первом таком файле; проверьте подключение к сети "
             "или положите ffmpeg.exe в папку bin рядом с программой."
         )

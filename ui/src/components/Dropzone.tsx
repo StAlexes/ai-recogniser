@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { ArrowUploadRegular } from '@fluentui/react-icons';
 
-const FORMATS = 'mp3 · mp4 · m4a · wav · flac · ogg · opus · mkv · mov · webm · avi';
+const FORMATS = 'mp3 · mp4 · m4a · wav · flac · ogg · opus · wmv · mkv · mov · webm · avi';
 
 interface DropzoneProps {
   onFiles: (files: FileList) => void;
