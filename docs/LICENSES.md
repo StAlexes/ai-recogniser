@@ -40,9 +40,8 @@ AI Recogniser распространяется по лицензии MIT (см. 
 | GigaAM v3 e2e CTC (ai-sage / salute-developers) | MIT | основная ASR-модель, 214 МБ int8, скачивается при первом запуске |
 | GigaAM Multilingual CTC (istupakov) | MIT | опциональный ASR для RU/EN/KK/KY/UZ, в каталоге моделей |
 | Silero VAD v5 (ONNX, `istupakov/silero-vad-onnx`) | MIT | нарезка длинных записей; ~2 МБ, скачивается при первом длинном файле |
-| PyAnnote Segmentation 3.0 (`onnx-community/pyannote-segmentation-3.0`, ONNX) | MIT | диаризация по умолчанию: end-to-end разметка до 3 спикеров; ~6 МБ, скачивается при первом запуске |
-| WeSpeaker VoxCeleb (ResNet34 / CAM++ / ECAPA-TDNN512), ONNX | Apache-2.0 | альтернативная диаризация: эмбеддинги спикеров + cosine-кластеризация, скачиваются по выбору |
-| WeSpeaker ResNet293-LM, ONNX | CC-BY-4.0 | крупная модель диаризации в каталоге моделей |
+| PyAnnote Segmentation 3.0 (`onnx-community/pyannote-segmentation-3.0`, ONNX) | MIT | диаризация по умолчанию: end-to-end разметка границ и перекрытий; ~6 МБ, скачивается при первом запуске |
+| WeSpeaker VoxCeleb ResNet34, ONNX | Apache-2.0 | эмбеддинги спикеров для разделения голосов по тембру в связке с PyAnnote; ~27 МБ |
 | multilingual-e5 | MIT | эмбеддинги базы знаний (план) |
 | Qwen3-4B (GGUF Q4_K_M) | Apache-2.0 | локальная LLM, лёгкий профиль; в каталоге моделей |
 | T-lite-it-2.1 8B (GGUF Q4_K_M) | Apache-2.0 | локальная LLM для RU, рекомендуемая; в каталоге моделей |

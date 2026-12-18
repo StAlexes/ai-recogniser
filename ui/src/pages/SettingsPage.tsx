@@ -66,12 +66,15 @@ interface SettingsPageProps {
   onAuthError: () => void;
   onThemeModeChange: (mode: ThemeMode) => void;
   onManageModels: () => void;
+  /** Скролл-контейнер страницы (`.main-area`) — для возврата из под-видов. */
+  scrollContainerRef?: React.RefObject<HTMLElement | null>;
 }
 
 export function SettingsPage({
   onAuthError,
   onThemeModeChange,
   onManageModels,
+  scrollContainerRef,
 }: SettingsPageProps) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -93,6 +96,15 @@ export function SettingsPage({
   // доступа) не теряет набранный текст.
   const [promptEditorOpen, setPromptEditorOpen] = useState(false);
   const [promptDraft, setPromptDraft] = useState('');
+  // Позиция прокрутки настроек на момент открытия под-вида: пока открыт
+  // редактор, короткий контент клампит scrollTop контейнера в 0, поэтому
+  // позицию запоминаем при открытии и возвращаем после обратного рендера.
+  const savedScrollTop = useRef<number | null>(null);
+
+  const saveScrollTop = (): void => {
+    const container = scrollContainerRef?.current;
+    savedScrollTop.current = container ? container.scrollTop : null;
+  };
 
   const openPromptEditor = (): void => {
     let stored: string | null = null;
@@ -102,6 +114,7 @@ export function SettingsPage({
       stored = null;
     }
     setPromptDraft(stored ?? settings?.summary_prompt ?? '');
+    saveScrollTop();
     setPromptEditorOpen(true);
   };
 
@@ -122,6 +135,21 @@ export function SettingsPage({
     }
     setPromptEditorOpen(false);
   };
+
+  useEffect(() => {
+    if (promptEditorOpen || savedScrollTop.current === null) {
+      return;
+    }
+    const container = scrollContainerRef?.current;
+    const top = savedScrollTop.current;
+    savedScrollTop.current = null;
+    if (!container) {
+      return;
+    }
+    requestAnimationFrame(() => {
+      container.scrollTop = top;
+    });
+  }, [promptEditorOpen, scrollContainerRef]);
   // Vulkan-адаптеры для GPU-саммари (запрашиваются при llm_device=vulkan).
   const [llmDevices, setLlmDevices] = useState<LlmDevice[]>([]);
   // Проверка доступа к внешнему LLM-серверу (кнопка «Проверить»).
@@ -294,6 +322,24 @@ export function SettingsPage({
       clearTimeout(timer);
     };
   }, [settings, onAuthError]);
+
+  // Плавающая плашка сохранения: «Сохранено» прячется само, ошибка держится
+  // дольше (до следующей попытки).  Настройки сохраняются без кнопки, поэтому
+  // подтверждение должно быть видно из любого места прокрученной страницы.
+  useEffect(() => {
+    if (autosave !== 'saved' && autosave !== 'error') {
+      return;
+    }
+    const timer = setTimeout(
+      () => {
+        setAutosave('idle');
+      },
+      autosave === 'saved' ? 2500 : 6000,
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [autosave]);
 
   // Model download progress polling
 
@@ -469,25 +515,7 @@ export function SettingsPage({
 
   return (
     <>
-      <PageHeader
-        title="Настройки"
-        subtitle="Изменения применяются и сохраняются сразу"
-        actions={
-          <span
-            className={`settings-autosave settings-autosave-${autosave}`}
-            role="status"
-            aria-live="polite"
-          >
-            {autosave === 'saving'
-              ? 'Сохранение…'
-              : autosave === 'saved'
-                ? 'Сохранено'
-                : autosave === 'error'
-                  ? 'Ошибка сохранения'
-                  : ''}
-          </span>
-        }
-      />
+      <PageHeader title="Настройки" subtitle="Изменения применяются и сохраняются сразу" />
 
       {loading ? (
         <LoadingState label="Загрузка настроек…" />
@@ -564,43 +592,9 @@ export function SettingsPage({
             <h2 id="settings-behaviour" className="settings-card-title">
               Поведение
             </h2>
-            <p className="settings-card-sub">Как приложение ведёт себя при закрытии и завершении задач.</p>
+            <p className="settings-card-sub">Порядок работы с задачами, файлами и уведомлениями.</p>
 
             <div className="settings-rows">
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Сворачивать в трей при закрытии</span>
-                  <span className="settings-hint">Приложение продолжит работу в фоне.</span>
-                </div>
-                <div className="settings-control">
-                  <Switch
-                    aria-label="Сворачивать в трей при закрытии"
-                    checked={settings.close_to_tray}
-                    onChange={(_event, data) => {
-                      update({ close_to_tray: data.checked });
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Уведомления</span>
-                  <span className="settings-hint">
-                    Уведомления Windows с кнопками «Открыть результат» и «Открыть папку».
-                  </span>
-                </div>
-                <div className="settings-control">
-                  <Switch
-                    aria-label="Уведомления"
-                    checked={settings.notifications}
-                    onChange={(_event, data) => {
-                      update({ notifications: data.checked });
-                    }}
-                  />
-                </div>
-              </div>
-
               <div className="settings-row">
                 <div className="settings-row-text">
                   <span className="settings-label">
@@ -617,6 +611,31 @@ export function SettingsPage({
                     checked={settings.recognize_immediately}
                     onChange={(_event, data) => {
                       update({ recognize_immediately: data.checked });
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-text">
+                  <span className="settings-label">Одновременно выполняемых задач</span>
+                  <span className="settings-hint">
+                    Очередь запускает задачи по порядку; это число — сколько из них
+                    может работать в один момент (1 — строго по очереди).
+                  </span>
+                </div>
+                <div className="settings-control settings-control-rag-k">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={4}
+                    aria-label="Одновременно выполняемых задач"
+                    value={String(settings.max_concurrent_jobs)}
+                    onChange={(_event, data) => {
+                      const parsed = Number.parseInt(data.value, 10);
+                      if (Number.isFinite(parsed)) {
+                        update({ max_concurrent_jobs: Math.min(4, Math.max(1, parsed)) });
+                      }
                     }}
                   />
                 </div>
@@ -643,24 +662,33 @@ export function SettingsPage({
 
               <div className="settings-row">
                 <div className="settings-row-text">
-                  <span className="settings-label">Одновременно выполняемых задач</span>
+                  <span className="settings-label">Уведомления</span>
                   <span className="settings-hint">
-                    Очередь запускает задачи по порядку; это число — сколько из них
-                    может работать в один момент (1 — строго по очереди).
+                    Уведомления Windows с кнопками «Открыть результат» и «Открыть папку».
                   </span>
                 </div>
-                <div className="settings-control settings-control-rag-k">
-                  <Input
-                    type="number"
-                    min={1}
-                    max={4}
-                    aria-label="Одновременно выполняемых задач"
-                    value={String(settings.max_concurrent_jobs)}
+                <div className="settings-control">
+                  <Switch
+                    aria-label="Уведомления"
+                    checked={settings.notifications}
                     onChange={(_event, data) => {
-                      const parsed = Number.parseInt(data.value, 10);
-                      if (Number.isFinite(parsed)) {
-                        update({ max_concurrent_jobs: Math.min(4, Math.max(1, parsed)) });
-                      }
+                      update({ notifications: data.checked });
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-text">
+                  <span className="settings-label">Сворачивать в трей при закрытии</span>
+                  <span className="settings-hint">Приложение продолжит работу в фоне.</span>
+                </div>
+                <div className="settings-control">
+                  <Switch
+                    aria-label="Сворачивать в трей при закрытии"
+                    checked={settings.close_to_tray}
+                    onChange={(_event, data) => {
+                      update({ close_to_tray: data.checked });
                     }}
                   />
                 </div>
@@ -742,30 +770,31 @@ export function SettingsPage({
                 </div>
               </div>
 
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Максимальная длина сегмента</span>
-                  <span className="settings-hint">
-                    От 5 до 120 секунд. Слишком длинные сегменты распознаются хуже.
-                  </span>
+              {settings.vad_enabled ? (
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <span className="settings-label">Максимальная длина сегмента</span>
+                    <span className="settings-hint">
+                      От 5 до 120 секунд. Слишком длинные сегменты распознаются хуже.
+                    </span>
+                  </div>
+                  <div className="settings-control settings-control-rag-k">
+                    <Input
+                      type="number"
+                      min={5}
+                      max={120}
+                      aria-label="Максимальная длина сегмента, секунды"
+                      value={String(settings.vad_max_segment_s)}
+                      onChange={(_event, data) => {
+                        const parsed = Number.parseInt(data.value, 10);
+                        if (Number.isFinite(parsed)) {
+                          update({ vad_max_segment_s: Math.min(120, Math.max(5, parsed)) });
+                        }
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="settings-control settings-control-rag-k">
-                  <Input
-                    type="number"
-                    min={5}
-                    max={120}
-                    aria-label="Максимальная длина сегмента, секунды"
-                    value={String(settings.vad_max_segment_s)}
-                    disabled={!settings.vad_enabled}
-                    onChange={(_event, data) => {
-                      const parsed = Number.parseInt(data.value, 10);
-                      if (Number.isFinite(parsed)) {
-                        update({ vad_max_segment_s: Math.min(120, Math.max(5, parsed)) });
-                      }
-                    }}
-                  />
-                </div>
-              </div>
+              ) : null}
 
               <div className="settings-row">
                 <div className="settings-row-text">
@@ -807,14 +836,16 @@ export function SettingsPage({
             <div className="settings-rows">
               <div className="settings-row">
                 <div className="settings-row-text">
-                  <span className="settings-label">Разбор по спикерам</span>
+                  <span className="settings-label">
+                    Автоматически запускать разбор по спикерам
+                  </span>
                   <span className="settings-hint">
                     Помечать сегменты именами спикеров (Спикер 1, Спикер 2…).
                   </span>
                 </div>
                 <div className="settings-control">
                   <Switch
-                    aria-label="Диаризация спикеров"
+                    aria-label="Автоматически запускать разбор по спикерам"
                     checked={settings.diarize_enabled}
                     onChange={(_event, data) => {
                       update({ diarize_enabled: data.checked });
@@ -823,92 +854,94 @@ export function SettingsPage({
                 </div>
               </div>
 
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Модель диаризации</span>
-                  <span className="settings-hint">{diarizationHint}</span>
-                </div>
-                <div className="settings-control settings-control-model">
-                  <Dropdown
-                    aria-label="Модель диаризации"
-                    value={diarizationLabel}
-                    selectedOptions={[diarizationValue]}
-                    disabled={!settings.diarize_enabled}
-                    onOptionSelect={(_event, data) => {
-                      if (data.optionValue === undefined) {
-                        return;
-                      }
-                      update({
-                        diarize_model: data.optionValue,
-                        ...(data.optionValue === 'custom'
-                          ? {}
-                          : { diarize_model_path: '' }),
-                      });
-                    }}
-                  >
-                    {diarizationOptions.map((option) => (
-                      <Option key={option.value} value={option.value}>
-                        {option.label}
-                      </Option>
-                    ))}
-                  </Dropdown>
-                </div>
-              </div>
+              {settings.diarize_enabled ? (
+                <>
+                  <div className="settings-row">
+                    <div className="settings-row-text">
+                      <span className="settings-label">Модель диаризации</span>
+                      <span className="settings-hint">{diarizationHint}</span>
+                    </div>
+                    <div className="settings-control settings-control-model">
+                      <Dropdown
+                        aria-label="Модель диаризации"
+                        value={diarizationLabel}
+                        selectedOptions={[diarizationValue]}
+                        onOptionSelect={(_event, data) => {
+                          if (data.optionValue === undefined) {
+                            return;
+                          }
+                          update({
+                            diarize_model: data.optionValue,
+                            ...(data.optionValue === 'custom'
+                              ? {}
+                              : { diarize_model_path: '' }),
+                          });
+                        }}
+                      >
+                        {diarizationOptions.map((option) => (
+                          <Option key={option.value} value={option.value}>
+                            {option.label}
+                          </Option>
+                        ))}
+                      </Dropdown>
+                    </div>
+                  </div>
 
-              {diarizationValue === 'custom' ? (
-                <div className="settings-row">
-                  <div className="settings-row-text">
-                    <span className="settings-label">Папка с моделью</span>
-                    <span className="settings-hint">
-                      Локальная папка с одним ONNX-файлом WeSpeaker. Используется
-                      вместо модели из каталога.
-                    </span>
+                  {diarizationValue === 'custom' ? (
+                    <div className="settings-row">
+                      <div className="settings-row-text">
+                        <span className="settings-label">Папка с моделью</span>
+                        <span className="settings-hint">
+                          Локальная папка с одним ONNX-файлом WeSpeaker. Используется
+                          вместо модели из каталога.
+                        </span>
+                      </div>
+                      <div className="settings-control settings-control-rag">
+                        <Input
+                          className="settings-input-wide"
+                          aria-label="Папка с моделью диаризации"
+                          value={settings.diarize_model_path}
+                          placeholder="Например, D:\models\wespeaker"
+                          onChange={(_event, data) => {
+                            update({ diarize_model_path: data.value });
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="settings-row">
+                    <div className="settings-row-text">
+                      <span className="settings-label">Пресет</span>
+                      <span className="settings-hint">
+                        Набор настроек под тип записи: совещание, интервью или
+                        конференция. Правки в файле пресетов применяются без
+                        перезапуска.
+                      </span>
+                    </div>
+                    <div className="settings-control settings-control-model">
+                      <Dropdown
+                        aria-label="Пресет диаризации"
+                        value={profileLabel}
+                        selectedOptions={[profileValue]}
+                        disabled={profileGroups.length === 0}
+                        onOptionSelect={(_event, data) => {
+                          if (data.optionValue === undefined) {
+                            return;
+                          }
+                          update({ diarize_profile: data.optionValue });
+                        }}
+                      >
+                        {profileGroups.map((group) => (
+                          <Option key={group.id} value={group.id}>
+                            {group.label}
+                          </Option>
+                        ))}
+                      </Dropdown>
+                    </div>
                   </div>
-                  <div className="settings-control settings-control-rag">
-                    <Input
-                      className="settings-input-wide"
-                      aria-label="Папка с моделью диаризации"
-                      value={settings.diarize_model_path}
-                      disabled={!settings.diarize_enabled}
-                      placeholder="Например, D:\models\wespeaker"
-                      onChange={(_event, data) => {
-                        update({ diarize_model_path: data.value });
-                      }}
-                    />
-                  </div>
-                </div>
+                </>
               ) : null}
-
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Пресет</span>
-                  <span className="settings-hint">
-                    Набор настроек под тип записи: совещание, интервью или
-                    конференция. Правки в файле пресетов применяются без
-                    перезапуска.
-                  </span>
-                </div>
-                <div className="settings-control settings-control-model">
-                  <Dropdown
-                    aria-label="Пресет диаризации"
-                    value={profileLabel}
-                    selectedOptions={[profileValue]}
-                    disabled={!settings.diarize_enabled || profileGroups.length === 0}
-                    onOptionSelect={(_event, data) => {
-                      if (data.optionValue === undefined) {
-                        return;
-                      }
-                      update({ diarize_profile: data.optionValue });
-                    }}
-                  >
-                    {profileGroups.map((group) => (
-                      <Option key={group.id} value={group.id}>
-                        {group.label}
-                      </Option>
-                    ))}
-                  </Dropdown>
-                </div>
-              </div>
             </div>
           </section>
 
@@ -922,6 +955,25 @@ export function SettingsPage({
             </p>
 
             <div className="settings-rows">
+              <div className="settings-row">
+                <div className="settings-row-text">
+                  <span className="settings-label">Автоматически запускать суммаризацию</span>
+                  <span className="settings-hint">
+                    После успешного распознавания сразу готовить саммари. Нужно,
+                    чтобы провайдер и модель были выбраны.
+                  </span>
+                </div>
+                <div className="settings-control">
+                  <Switch
+                    aria-label="Автоматически запускать суммаризацию"
+                    checked={settings.summarize_enabled}
+                    onChange={(_event, data) => {
+                      update({ summarize_enabled: data.checked });
+                    }}
+                  />
+                </div>
+              </div>
+
               <div className="settings-row">
                 <div className="settings-row-text">
                   <span className="settings-label">Где считать саммари</span>
@@ -954,64 +1006,68 @@ export function SettingsPage({
                 </div>
               </div>
 
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Путь к программе саммари</span>
-                  <span className="settings-hint">
-                    Необязательно. Файл llama-server.exe или папка с ним. Если пусто,
-                    используется программа, скачанная в менеджере моделей.
-                  </span>
+              {settings.llm_provider === 'llamacpp-local' ? (
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <span className="settings-label">Путь к программе саммари</span>
+                    <span className="settings-hint">
+                      Необязательно. Файл llama-server.exe или папка с ним. Если пусто,
+                      используется программа, скачанная в менеджере моделей.
+                    </span>
+                  </div>
+                  <div className="settings-control settings-control-rag">
+                    <Input
+                      className="settings-input-wide"
+                      aria-label="Путь к программе саммари"
+                      value={settings.llm_server_path}
+                      placeholder="Например, D:\llama.cpp\llama-server.exe"
+                      onChange={(_event, data) => {
+                        update({ llm_server_path: data.value });
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="settings-control settings-control-rag">
-                  <Input
-                    className="settings-input-wide"
-                    aria-label="Путь к программе саммари"
-                    value={settings.llm_server_path}
-                    disabled={settings.llm_provider !== 'llamacpp-local'}
-                    placeholder="Например, D:\llama.cpp\llama-server.exe"
-                    onChange={(_event, data) => {
-                      update({ llm_server_path: data.value });
-                    }}
-                  />
-                </div>
-              </div>
+              ) : null}
 
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Устройство вычислений</span>
-                  <span className="settings-hint">
-                    {settings.llm_device === 'vulkan'
-                      ? 'Саммари считается на видеокарте. Модуль для видеокарты (~37 МБ) скачается при первом запуске.'
-                      : 'На видеокарте саммари считается в разы быстрее — подойдёт и встроенная графика. Модуль скачается при первом запуске.'}
-                  </span>
+              {settings.llm_provider === 'llamacpp-local' ? (
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <span className="settings-label">Устройство вычислений</span>
+                    <span className="settings-hint">
+                      {settings.llm_device === 'vulkan'
+                        ? 'Саммари считается на видеокарте. Модуль для видеокарты (~37 МБ) скачается при первом запуске.'
+                        : 'На видеокарте саммари считается в разы быстрее — подойдёт и встроенная графика. Модуль скачается при первом запуске.'}
+                    </span>
+                  </div>
+                  <div className="settings-control settings-control-rag">
+                    <Dropdown
+                      aria-label="Устройство вычислений саммари"
+                      value={settings.llm_device === 'vulkan' ? 'Видеокарта' : 'Процессор'}
+                      selectedOptions={[settings.llm_device === 'vulkan' ? 'vulkan' : 'cpu']}
+                      onOptionSelect={(_event, data) => {
+                        if (data.optionValue !== undefined) {
+                          update({
+                            llm_device: data.optionValue,
+                            // Смена устройства сбрасывает выбор адаптера.
+                            llm_gpu_device: '',
+                          });
+                        }
+                      }}
+                    >
+                      <Option key="cpu" value="cpu">
+                        Процессор
+                      </Option>
+                      <Option key="vulkan" value="vulkan">
+                        Видеокарта
+                      </Option>
+                    </Dropdown>
+                  </div>
                 </div>
-                <div className="settings-control settings-control-rag">
-                  <Dropdown
-                    aria-label="Устройство вычислений саммари"
-                    value={settings.llm_device === 'vulkan' ? 'Видеокарта' : 'Процессор'}
-                    selectedOptions={[settings.llm_device === 'vulkan' ? 'vulkan' : 'cpu']}
-                    disabled={usesHttpLlm}
-                    onOptionSelect={(_event, data) => {
-                      if (data.optionValue !== undefined) {
-                        update({
-                          llm_device: data.optionValue,
-                          // Смена устройства сбрасывает выбор адаптера.
-                          llm_gpu_device: '',
-                        });
-                      }
-                    }}
-                  >
-                    <Option key="cpu" value="cpu">
-                      Процессор
-                    </Option>
-                    <Option key="vulkan" value="vulkan">
-                      Видеокарта
-                    </Option>
-                  </Dropdown>
-                </div>
-              </div>
+              ) : null}
 
-              {settings.llm_device === 'vulkan' && llmDevices.length > 0 ? (
+              {settings.llm_provider === 'llamacpp-local' &&
+              settings.llm_device === 'vulkan' &&
+              llmDevices.length > 0 ? (
                 <div className="settings-row">
                   <div className="settings-row-text">
                     <span className="settings-label">Видеоадаптер</span>
@@ -1029,7 +1085,6 @@ export function SettingsPage({
                             settings.llm_gpu_device
                       }
                       selectedOptions={[settings.llm_gpu_device]}
-                      disabled={usesHttpLlm}
                       onOptionSelect={(_event, data) => {
                         if (data.optionValue !== undefined) {
                           update({ llm_gpu_device: data.optionValue });
@@ -1051,7 +1106,7 @@ export function SettingsPage({
                 </div>
               ) : null}
 
-              {settings.llm_device === 'vulkan' ? (
+              {settings.llm_provider === 'llamacpp-local' && settings.llm_device === 'vulkan' ? (
                 <div className="settings-row">
                   <div className="settings-row-text">
                     <span className="settings-label">Слои модели на видеокарте</span>
@@ -1067,7 +1122,6 @@ export function SettingsPage({
                       max={99}
                       aria-label="Слои модели на видеокарте"
                       value={String(settings.llm_gpu_layers)}
-                      disabled={usesHttpLlm}
                       onChange={(_event, data) => {
                         const parsed = Number.parseInt(data.value, 10);
                         if (Number.isFinite(parsed)) {
@@ -1079,13 +1133,123 @@ export function SettingsPage({
                 </div>
               ) : null}
 
+              {usesHttpLlm ? (
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <span className="settings-label">Адрес сервера</span>
+                    <span className="settings-hint">
+                      Сервер с языковыми моделями в вашей сети:
+                      http://127.0.0.1:11434 (Ollama на этом компьютере) или адрес
+                      другого компьютера, например http://192.168.1.10:8000.
+                    </span>
+                  </div>
+                  <div className="settings-control settings-control-rag">
+                    <Input
+                      className="settings-input-wide"
+                      aria-label="Адрес сервера саммари"
+                      value={settings.external_llm_base_url}
+                      placeholder="http://127.0.0.1:11434"
+                      onChange={(_event, data) => {
+                        update({ external_llm_base_url: data.value });
+                      }}
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              {isExternalLlm ? (
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <span className="settings-label">Ключ доступа</span>
+                    <span className="settings-hint">
+                      Если сервер требует ключ (например, токен доступа).
+                    </span>
+                  </div>
+                  <div className="settings-control settings-control-rag">
+                    <Input
+                      type="password"
+                      aria-label="Ключ доступа"
+                      value={settings.external_llm_api_key}
+                      placeholder="••••••••"
+                      onChange={(_event, data) => {
+                        update({ external_llm_api_key: data.value });
+                      }}
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              {usesHttpLlm ? (
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <span className="settings-label">Проверить доступ</span>
+                    <span className="settings-hint">
+                      Запрашивает список моделей у сервера и показывает найденные —
+                      одну из них можно выбрать как модель саммари.
+                    </span>
+                    {externalCheck.status === 'ok' ? (
+                      <MessageBar intent="success" className="settings-warning">
+                        <MessageBarBody>
+                          Доступно, моделей: {externalCheck.models?.length ?? 0}
+                          {(externalCheck.models?.length ?? 0) === 0
+                            ? ' — сервер ответил, но списка моделей не вернул.'
+                            : '.'}
+                        </MessageBarBody>
+                      </MessageBar>
+                    ) : null}
+                    {externalCheck.status === 'error' ? (
+                      <MessageBar intent="error" className="settings-warning">
+                        <MessageBarBody>{externalCheck.error}</MessageBarBody>
+                      </MessageBar>
+                    ) : null}
+                  </div>
+                  <div className="settings-control settings-control-model">
+                    <Button
+                      icon={<ArrowClockwiseRegular />}
+                      disabled={externalCheck.status === 'checking'}
+                      onClick={handleExternalCheck}
+                    >
+                      {externalCheck.status === 'checking' ? 'Проверка…' : 'Проверить'}
+                    </Button>
+                    {(externalCheck.models?.length ?? 0) > 0 ? (
+                      <Dropdown
+                        aria-label="Модели сервера"
+                        value={
+                          externalCheck.models?.includes(settings.llm_model)
+                            ? settings.llm_model
+                            : 'Выбрать из найденных'
+                        }
+                        selectedOptions={
+                          externalCheck.models?.includes(settings.llm_model)
+                            ? [settings.llm_model]
+                            : []
+                        }
+                        onOptionSelect={(_event, data) => {
+                          if (data.optionValue !== undefined) {
+                            update({ llm_model: data.optionValue });
+                          }
+                        }}
+                      >
+                        {externalCheck.models?.map((modelId) => (
+                          <Option key={modelId} value={modelId}>
+                            {modelId}
+                          </Option>
+                        ))}
+                      </Dropdown>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+
               <div className="settings-row">
                 <div className="settings-row-text">
                   <span className="settings-label">Модель саммари</span>
                   <span className="settings-hint">
                     {settings.llm_provider === 'ollama'
                       ? 'Модели, уже установленные в Ollama.'
-                      : 'Модель для встроенного движка или для внешнего сервера.'}
+                      : settings.llm_provider === 'external'
+                        ? 'Имя модели на внешнем сервере.'
+                        : 'Модель для встроенного движка.'}
                   </span>
                   {llmModelMismatch ? (
                     <MessageBar intent="warning" className="settings-warning">
@@ -1131,134 +1295,112 @@ export function SettingsPage({
                 </div>
               </div>
 
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Проверить доступ</span>
-                  <span className="settings-hint">
-                    Запрашивает список моделей у внешнего сервера и показывает
-                    найденные — одну из них можно выбрать как модель саммари.
-                  </span>
-                  {externalCheck.status === 'ok' ? (
-                    <MessageBar intent="success" className="settings-warning">
-                      <MessageBarBody>
-                        Доступно, моделей: {externalCheck.models?.length ?? 0}
-                        {(externalCheck.models?.length ?? 0) === 0
-                          ? ' — сервер ответил, но списка моделей не вернул.'
-                          : '.'}
-                      </MessageBarBody>
-                    </MessageBar>
-                  ) : null}
-                  {externalCheck.status === 'error' ? (
-                    <MessageBar intent="error" className="settings-warning">
-                      <MessageBarBody>{externalCheck.error}</MessageBarBody>
-                    </MessageBar>
-                  ) : null}
-                </div>
-                <div className="settings-control settings-control-model">
-                  <Button
-                    icon={<ArrowClockwiseRegular />}
-                    disabled={!isExternalLlm || externalCheck.status === 'checking'}
-                    onClick={handleExternalCheck}
-                  >
-                    {externalCheck.status === 'checking' ? 'Проверка…' : 'Проверить'}
-                  </Button>
-                  {isExternalLlm && (externalCheck.models?.length ?? 0) > 0 ? (
-                    <Dropdown
-                      aria-label="Модели внешнего сервера"
-                      value={
-                        externalCheck.models?.includes(settings.llm_model)
-                          ? settings.llm_model
-                          : 'Выбрать из найденных'
-                      }
-                      selectedOptions={
-                        externalCheck.models?.includes(settings.llm_model)
-                          ? [settings.llm_model]
-                          : []
-                      }
-                      onOptionSelect={(_event, data) => {
-                        if (data.optionValue !== undefined) {
-                          update({ llm_model: data.optionValue });
+              {usesHttpLlm ? (
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <span className="settings-label">Ожидание ответа</span>
+                    <span className="settings-hint">
+                      Сколько секунд ждать ответа от сервера (30–3600).
+                      Саммари длинной записи может готовиться несколько минут.
+                    </span>
+                  </div>
+                  <div className="settings-control settings-control-rag-k">
+                    <Input
+                      type="number"
+                      min={30}
+                      max={3600}
+                      aria-label="Ожидание ответа сервера, секунды"
+                      value={String(settings.external_llm_timeout_s)}
+                      onChange={(_event, data) => {
+                        const parsed = Number.parseInt(data.value, 10);
+                        if (Number.isFinite(parsed)) {
+                          update({
+                            external_llm_timeout_s: Math.min(3600, Math.max(30, parsed)),
+                          });
                         }
                       }}
-                    >
-                      {externalCheck.models?.map((modelId) => (
-                        <Option key={modelId} value={modelId}>
-                          {modelId}
-                        </Option>
-                      ))}
-                    </Dropdown>
-                  ) : null}
+                    />
+                  </div>
                 </div>
-              </div>
+              ) : null}
 
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Дополнительные параметры запроса (JSON)</span>
-                  <span className="settings-hint">
-                    Дополнительные настройки модели в формате JSON. Пусто —
-                    не используются.
-                  </span>
+              {usesHttpLlm ? (
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <span className="settings-label">Дополнительные параметры запроса (JSON)</span>
+                    <span className="settings-hint">
+                      Дополнительные настройки модели в формате JSON. Пусто —
+                      не используются.
+                    </span>
+                  </div>
+                  <div className="settings-control settings-control-rag">
+                    <Input
+                      className="settings-input-wide"
+                      aria-label="Дополнительные параметры запроса, JSON"
+                      value={settings.external_llm_extra_body}
+                      placeholder='{"reasoning_effort": "low"}'
+                      onChange={(_event, data) => {
+                        update({ external_llm_extra_body: data.value });
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="settings-control settings-control-rag">
-                  <Input
-                    className="settings-input-wide"
-                    aria-label="Дополнительные параметры запроса, JSON"
-                    value={settings.external_llm_extra_body}
-                    disabled={!isExternalLlm}
-                    placeholder='{"reasoning_effort": "low"}'
-                    onChange={(_event, data) => {
-                      update({ external_llm_extra_body: data.value });
-                    }}
-                  />
-                </div>
-              </div>
+              ) : null}
 
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Ожидание ответа</span>
-                  <span className="settings-hint">
-                    Сколько секунд ждать ответа от внешнего сервера (30–3600).
-                    Саммари длинной записи может готовиться несколько минут.
-                  </span>
+              {settings.llm_provider === 'llamacpp-local' ? (
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <span className="settings-label">Размер контекста</span>
+                    <span className="settings-hint">
+                      Объём текста, который модель видит за раз, в токенах (512–131072).
+                    </span>
+                  </div>
+                  <div className="settings-control settings-control-rag-k">
+                    <Input
+                      type="number"
+                      min={512}
+                      max={131072}
+                      step={512}
+                      aria-label="Размер контекста саммари"
+                      value={String(settings.llm_ctx_size)}
+                      onChange={(_event, data) => {
+                        const parsed = Number.parseInt(data.value, 10);
+                        if (Number.isFinite(parsed)) {
+                          update({ llm_ctx_size: Math.min(131072, Math.max(512, parsed)) });
+                        }
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="settings-control settings-control-rag-k">
-                  <Input
-                    type="number"
-                    min={30}
-                    max={3600}
-                    aria-label="Ожидание ответа внешнего сервера, секунды"
-                    value={String(settings.external_llm_timeout_s)}
-                    disabled={!isExternalLlm}
-                    onChange={(_event, data) => {
-                      const parsed = Number.parseInt(data.value, 10);
-                      if (Number.isFinite(parsed)) {
-                        update({
-                          external_llm_timeout_s: Math.min(3600, Math.max(30, parsed)),
-                        });
-                      }
-                    }}
-                  />
-                </div>
-              </div>
+              ) : null}
 
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Составлять саммари автоматически</span>
-                  <span className="settings-hint">
-                    После успешного распознавания сразу готовить саммари. Нужно,
-                    чтобы провайдер и модель были выбраны.
-                  </span>
+              {settings.llm_provider === 'llamacpp-local' ? (
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <span className="settings-label">Потоки процессора</span>
+                    <span className="settings-hint">
+                      Сколько потоков процессора использовать (0 — автоматически).
+                      При работе на видеокарте процессор почти не загружен.
+                    </span>
+                  </div>
+                  <div className="settings-control settings-control-rag-k">
+                    <Input
+                      type="number"
+                      min={0}
+                      max={256}
+                      step={1}
+                      aria-label="Потоки процессора для саммари"
+                      value={String(settings.llm_threads)}
+                      onChange={(_event, data) => {
+                        const parsed = Number.parseInt(data.value, 10);
+                        if (Number.isFinite(parsed)) {
+                          update({ llm_threads: Math.min(256, Math.max(0, parsed)) });
+                        }
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="settings-control">
-                  <Switch
-                    aria-label="Автоматическая саммаризация"
-                    checked={settings.summarize_enabled}
-                    onChange={(_event, data) => {
-                      update({ summarize_enabled: data.checked });
-                    }}
-                  />
-                </div>
-              </div>
+              ) : null}
 
               <div className="settings-row settings-row-summary-prompt">
                 <div className="settings-row-text">
@@ -1279,103 +1421,6 @@ export function SettingsPage({
                       ? 'Написать инструкцию'
                       : 'Изменить инструкцию'}
                   </Button>
-                </div>
-              </div>
-
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Адрес внешнего сервера</span>
-                  <span className="settings-hint">
-                    Сервер с языковыми моделями в вашей сети:
-                    http://127.0.0.1:11434 (Ollama на этом компьютере) или адрес
-                    другого компьютера, например http://192.168.1.10:8000.
-                  </span>
-                </div>
-                <div className="settings-control settings-control-rag">
-                  <Input
-                    className="settings-input-wide"
-                    aria-label="Адрес внешнего сервера"
-                    value={settings.external_llm_base_url}
-                    disabled={!usesHttpLlm}
-                    placeholder="http://127.0.0.1:11434"
-                    onChange={(_event, data) => {
-                      update({ external_llm_base_url: data.value });
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Ключ доступа</span>
-                  <span className="settings-hint">
-                    Для внешнего сервера, если он требует ключ.
-                  </span>
-                </div>
-                <div className="settings-control settings-control-rag">
-                  <Input
-                    type="password"
-                    aria-label="Ключ доступа"
-                    value={settings.external_llm_api_key}
-                    disabled={!isExternalLlm}
-                    placeholder="••••••••"
-                    onChange={(_event, data) => {
-                      update({ external_llm_api_key: data.value });
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Размер контекста</span>
-                  <span className="settings-hint">
-                    Объём текста, который модель видит за раз, в токенах (512–131072).
-                  </span>
-                </div>
-                <div className="settings-control settings-control-rag-k">
-                  <Input
-                    type="number"
-                    min={512}
-                    max={131072}
-                    step={512}
-                    aria-label="Размер контекста саммари"
-                    value={String(settings.llm_ctx_size)}
-                    disabled={usesHttpLlm}
-                    onChange={(_event, data) => {
-                      const parsed = Number.parseInt(data.value, 10);
-                      if (Number.isFinite(parsed)) {
-                        update({ llm_ctx_size: Math.min(131072, Math.max(512, parsed)) });
-                      }
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Потоки процессора</span>
-                  <span className="settings-hint">
-                    Сколько потоков процессора использовать (0 — автоматически).
-                    При работе на видеокарте процессор почти не загружен.
-                  </span>
-                </div>
-                <div className="settings-control settings-control-rag-k">
-                  <Input
-                    type="number"
-                    min={0}
-                    max={256}
-                    step={1}
-                    aria-label="Потоки процессора для саммари"
-                    value={String(settings.llm_threads)}
-                    disabled={usesHttpLlm}
-                    onChange={(_event, data) => {
-                      const parsed = Number.parseInt(data.value, 10);
-                      if (Number.isFinite(parsed)) {
-                        update({ llm_threads: Math.min(256, Math.max(0, parsed)) });
-                      }
-                    }}
-                  />
                 </div>
               </div>
             </div>
@@ -1409,52 +1454,54 @@ export function SettingsPage({
                 </div>
               </div>
 
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Адрес базы знаний</span>
-                  <span className="settings-hint">
-                    Обычно http://127.0.0.1:8000. Сервис запускается отдельно
-                    от приложения.
-                  </span>
+              {settings.rag_enabled ? (
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <span className="settings-label">Адрес базы знаний</span>
+                    <span className="settings-hint">
+                      Обычно http://127.0.0.1:8000. Сервис запускается отдельно
+                      от приложения.
+                    </span>
+                  </div>
+                  <div className="settings-control settings-control-rag">
+                    <Input
+                      className="settings-input-wide"
+                      aria-label="Адрес базы знаний"
+                      value={settings.rag_url}
+                      placeholder="http://127.0.0.1:8000"
+                      onChange={(_event, data) => {
+                        update({ rag_url: data.value });
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="settings-control settings-control-rag">
-                  <Input
-                    className="settings-input-wide"
-                    aria-label="Адрес базы знаний"
-                    value={settings.rag_url}
-                    disabled={!settings.rag_enabled}
-                    placeholder="http://127.0.0.1:8000"
-                    onChange={(_event, data) => {
-                      update({ rag_url: data.value });
-                    }}
-                  />
-                </div>
-              </div>
+              ) : null}
 
-              <div className="settings-row">
-                <div className="settings-row-text">
-                  <span className="settings-label">Фрагментов в ответе</span>
-                  <span className="settings-hint">
-                    Сколько источников запрашивать у базы знаний: от 1 до 20.
-                  </span>
+              {settings.rag_enabled ? (
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <span className="settings-label">Фрагментов в ответе</span>
+                    <span className="settings-hint">
+                      Сколько источников запрашивать у базы знаний: от 1 до 20.
+                    </span>
+                  </div>
+                  <div className="settings-control settings-control-rag-k">
+                    <Input
+                      type="number"
+                      min={1}
+                      max={20}
+                      aria-label="Количество источников базы знаний"
+                      value={String(settings.rag_k)}
+                      onChange={(_event, data) => {
+                        const parsed = Number.parseInt(data.value, 10);
+                        if (Number.isFinite(parsed)) {
+                          update({ rag_k: Math.min(20, Math.max(1, parsed)) });
+                        }
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="settings-control settings-control-rag-k">
-                  <Input
-                    type="number"
-                    min={1}
-                    max={20}
-                    aria-label="Количество источников базы знаний"
-                    value={String(settings.rag_k)}
-                    disabled={!settings.rag_enabled}
-                    onChange={(_event, data) => {
-                      const parsed = Number.parseInt(data.value, 10);
-                      if (Number.isFinite(parsed)) {
-                        update({ rag_k: Math.min(20, Math.max(1, parsed)) });
-                      }
-                    }}
-                  />
-                </div>
-              </div>
+              ) : null}
             </div>
           </section>
 
@@ -1520,6 +1567,16 @@ export function SettingsPage({
           </section>
         </div>
       )}
+
+      {autosave === 'saved' || autosave === 'error' ? (
+        <div
+          className={`settings-toast settings-toast-${autosave === 'saved' ? 'saved' : 'error'}`}
+          role="status"
+          aria-live="polite"
+        >
+          {autosave === 'saved' ? 'Настройки сохранены' : 'Ошибка сохранения настроек'}
+        </div>
+      ) : null}
     </>
   );
 }

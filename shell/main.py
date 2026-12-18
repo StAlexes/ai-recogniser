@@ -407,6 +407,53 @@ def activate_existing_window() -> bool:
         return False
 
 
+def _system_prefers_dark() -> bool:
+    """Тема приложений Windows («Персонализация»); по умолчанию — светлая."""
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        ) as key:
+            value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+        return int(value) == 0
+    except OSError:
+        return False
+
+
+def apply_titlebar_theme(window: Any, dark: bool) -> bool:
+    """Красит нативный заголовок окна в тему приложения (Windows 10 1809+).
+
+    Тема UI живёт внутри WebView2 и до нативной рамки не дотягивается: без
+    этого вызова Windows красит заголовок по своей общесистемной настройке,
+    независимо от выбора пользователя в настройках приложения.
+    """
+    if os.name != "nt":
+        return False
+    try:
+        native = getattr(window, "native", None)
+        hwnd = int(native.Handle)
+    except Exception:
+        return False
+    value = ctypes.c_int(1 if dark else 0)
+    # 20 — DWMWA_USE_IMMERSIVE_DARK_MODE; на ранних сборках Windows 10 атрибут
+    # числился под номером 19, поэтому пробуем оба.
+    result = 1
+    for attribute in (20, 19):
+        try:
+            result = ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                hwnd, attribute, ctypes.byref(value), ctypes.sizeof(value)
+            )
+        except Exception:
+            result = 1
+        if result == 0:
+            break
+    if result != 0:
+        LOG.debug("cannot set title bar theme (hr=0x%08X)", result & 0xFFFFFFFF)
+    return result == 0
+
+
 # --------------------------------------------------------------------------- #
 # Core lifecycle
 # --------------------------------------------------------------------------- #
@@ -820,6 +867,11 @@ class ShellBridge:
         with contextlib.suppress(Exception):
             self._app.window.hide()
 
+    def set_titlebar_theme(self, dark: bool) -> dict[str, Any]:
+        """Paint the native title bar to match the app theme (dark/light)."""
+        applied = apply_titlebar_theme(self._app.window, bool(dark))
+        return {"ok": applied}
+
     def open_result_folder(self, job_id: str) -> dict[str, Any]:
         """Open ``<data>/results/<job_id>`` in Explorer."""
         if not job_id:
@@ -1134,6 +1186,7 @@ def run_gui(paths: AppPaths, args: argparse.Namespace) -> int:
                 bridge.add_files,
                 bridge.watch_dropped_files,
                 bridge.save_result,
+                bridge.set_titlebar_theme,
             )
         app.tray.start()
         app.nav_watcher = NavigationWatcher(window, paths)
@@ -1141,8 +1194,26 @@ def run_gui(paths: AppPaths, args: argparse.Namespace) -> int:
         app.notifier = NotificationWatcher(core, app.tray)
         app.notifier.start()
 
+        def apply_initial_titlebar_theme() -> None:
+            """Начальная тема заголовка из настроек, пока UI не уточнил её.
+
+            Режим «Системная» резолвим по настройке Windows; UI затем пришлёт
+            актуальное значение через мост при каждом изменении темы.
+            """
+            dark = settings.theme == "dark" or (
+                settings.theme == "system" and _system_prefers_dark()
+            )
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline:
+                if apply_titlebar_theme(window, dark):
+                    return
+                time.sleep(0.1)
+            LOG.warning("window handle never appeared; title bar theme not applied")
+
         icon = _asset("icon.ico")
-        webview.start(debug=False, icon=str(icon) if icon else None)
+        webview.start(
+            apply_initial_titlebar_theme, debug=False, icon=str(icon) if icon else None
+        )
         LOG.info("window loop finished")
         return 0
     finally:

@@ -29,6 +29,7 @@ interface PywebviewApi {
     defaultName: string,
     view?: string,
   ) => Promise<BridgeResult> | BridgeResult;
+  set_titlebar_theme?: (dark: boolean) => Promise<BridgeResult> | BridgeResult;
 }
 
 interface PywebviewWindow extends Window {
@@ -118,6 +119,20 @@ export function takeDroppedPaths(): Array<{ name: string; path: string }> {
         typeof (item as { path?: unknown })?.path === 'string',
     )
     .map((item) => ({ name: item.name, path: item.path }));
+}
+
+/**
+ * Paint the native window title bar to match the app theme (desktop shell only).
+ *
+ * The web theme lives inside WebView2 and cannot reach the native chrome, so
+ * the resolved theme is pushed to the shell, which sets
+ * DWMWA_USE_IMMERSIVE_DARK_MODE on the window handle.
+ */
+export function setTitlebarTheme(dark: boolean): void {
+  const bridge = api();
+  if (bridge?.set_titlebar_theme) {
+    void bridge.set_titlebar_theme(dark);
+  }
 }
 
 /**

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ThemeMode } from '../api';
+import { setTitlebarTheme } from '../desktop';
 
 const THEME_STORAGE_KEY = 'airec.theme';
 
@@ -55,6 +56,11 @@ export function useAppTheme(): AppTheme {
   useEffect(() => {
     document.documentElement.dataset['theme'] = resolved;
     document.documentElement.style.colorScheme = resolved;
+    // Нативный заголовок окна живёт вне WebView — красим его отдельно.
+    // Вызов при каждом изменении resolved покрывает и смену темы, и режим
+    // «Системная» (matchMedia уже слушается выше), и первый рендер, когда
+    // мост pywebview уже готов.
+    setTitlebarTheme(resolved === 'dark');
   }, [resolved]);
 
   const setMode = useCallback((next: ThemeMode): void => {

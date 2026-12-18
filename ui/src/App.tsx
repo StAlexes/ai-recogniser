@@ -199,6 +199,7 @@ export function App() {
           <SettingsPage
             onAuthError={handleAuthError}
             onThemeModeChange={setMode}
+            scrollContainerRef={mainRef}
             onManageModels={() => {
               navigate('models');
             }}

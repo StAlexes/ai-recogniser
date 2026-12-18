@@ -131,6 +131,15 @@ class Settings(BaseModel):
             data["llm_provider"] = "external"
         if data.get("llm_provider") == "openai-compatible":
             data["llm_provider"] = "external"
+        # Каталог диаризации сокращён до связки PyAnnote + WeSpeaker (0.4.31):
+        # выбранные ранее модели из манифеста удалены — возвращаем дефолт,
+        # иначе _resolve_diarization не найдёт repo для загрузки весов.
+        if data.get("diarize_model") in {
+            "wespeaker-voxceleb-campplus",
+            "wespeaker-voxceleb-ecapa-tdnn512",
+            "wespeaker-voxceleb-resnet293-LM",
+        }:
+            data["diarize_model"] = "pyannote-segmentation-3.0"
         return data
 
     @model_validator(mode="after")

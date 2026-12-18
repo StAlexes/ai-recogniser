@@ -73,7 +73,11 @@ def test_manifest_has_diarization_models() -> None:
     manifest = load_manifest(manifest_dir())
     entries = [model for model in manifest["models"] if model.get("kind") == "diarization"]
 
-    assert len(entries) >= 3
+    # Связка, на которой остановились: PyAnnote-сегментация + WeSpeaker-эмбеддинги.
+    assert {entry["id"] for entry in entries} == {
+        "wespeaker-voxceleb-resnet34",
+        "pyannote-segmentation-3.0",
+    }
     for entry in entries:
         assert entry["repo"]
         assert entry["filename"].endswith(".onnx")
@@ -82,9 +86,9 @@ def test_manifest_has_diarization_models() -> None:
 
 
 def test_resolve_diarization_uses_manifest_repo() -> None:
-    repo, local = _resolve_diarization("wespeaker-voxceleb-campplus", "", None)
+    repo, local = _resolve_diarization("wespeaker-voxceleb-resnet34", "", None)
 
-    assert repo == "Wespeaker/wespeaker-voxceleb-campplus"
+    assert repo == "Wespeaker/wespeaker-voxceleb-resnet34"
     assert local is None
 
 
