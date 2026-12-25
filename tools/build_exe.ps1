@@ -112,12 +112,14 @@ if (-not (Test-Path $Exe)) {
 # ships it in bin\ so the exe works offline right away.  RELEASE RULE: before
 # building a new version, refresh the FFmpeg cache (BtbN rolling "latest") so
 # the shipped build does not go stale — see docs/BUILD.md.
-$FfmpegCacheDirs = @(
+# Select-Object keeps the result scalar-safe: a bare Where-Object unrolls a
+# one-element array into a plain string, and indexing [0] would then return
+# the first *character* of the path instead of the path itself.
+$FfmpegSource = @(
     (Join-Path $env:LOCALAPPDATA "AIRecogniser\runtime\ffmpeg"),
     (Join-Path $Root "data\runtime\ffmpeg")
-) | Where-Object { Test-Path (Join-Path $_ "ffmpeg.exe") }
-if ($FfmpegCacheDirs) {
-    $FfmpegSource = $FfmpegCacheDirs[0]
+) | Where-Object { Test-Path (Join-Path $_ "ffmpeg.exe") } | Select-Object -First 1
+if ($FfmpegSource) {
     $BinDir = Join-Path $VersionedDist "bin"
     New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
     Copy-Item -Path (Join-Path $FfmpegSource "*.exe") -Destination $BinDir -Force

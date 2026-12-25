@@ -186,7 +186,7 @@ Stop-Process -Id $core.Id
 ffmpeg — например, тот, что приложение уже скачало в папку данных:
 
 ```powershell
-$ff = "$env:LOCALAPPDATA\AIRecogniser\runtime\ffmpeg\bin\ffmpeg.exe"
+$ff = "$env:LOCALAPPDATA\AIRecogniser\runtime\ffmpeg\ffmpeg.exe"
 & $ff -nostdin -hide_banner -loglevel error -y -stream_loop 30 `
     -i "data\poc\gigaam-example.mp3" -t 678 -vn -ac 1 -ar 16000 -c:a pcm_s16le `
     "$env:TEMP\airec-long-678s.wav"
