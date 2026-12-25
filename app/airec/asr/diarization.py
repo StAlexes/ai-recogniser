@@ -781,12 +781,22 @@ def _split_off_captured(
     return first, second
 
 
+# Разница уровней (дБFS) между кластерами, при которой склейка в тупике
+# дробления идёт по абсолютному полу, а не по долине попарных сходств: речь
+# заметно тише обычной — низкий SNR, эмбеддинг шумный и даёт заниженное
+# сходство даже внутри одного голоса.
+QUIET_MERGE_DB = 10.0
+# Абсолютный пол сходства для склейки пары «тихий кластер ↔ громкий».
+QUIET_MERGE_FLOOR = 0.30
+
+
 def _cluster_region_voices(
     embeddings: np.ndarray,
     threshold: float,
     min_cluster_size: int,
     *,
     cap: int = 16,
+    levels: list[float] | None = None,
 ) -> list[int]:
     """Онлайн-кластеризация эмбеддингов регионов по времени.
 
@@ -827,6 +837,12 @@ def _cluster_region_voices(
     регионов — на реальных записях попарное сравнение рассыпало один голос
     на десятки кластеров, а здесь одного совпадения с «усреднённым голосом»
     достаточно, чтобы присоединить регион.
+
+    *levels* — уровни регионов в дБFS (None — не учитывать).  В паре
+    «тихий кластер ↔ громкий» сходство занижено даже внутри одного голоса
+    (тихая речь — низкий SNR, эмбеддинг шумный), и бар долины держит
+    осколки соло-записи отдельными «спикерами»: такая пара склеивается по
+    абсолютному полу :data:`QUIET_MERGE_FLOOR`.
     """
     count = len(embeddings)
     if count == 0:
@@ -936,11 +952,25 @@ def _cluster_region_voices(
                     if sim > best_sim:
                         best_sim = sim
                         best_pair = (index, other)
-            if best_sim < glue_threshold:
-                break
             index, other = best_pair
             if len(cluster_positions[other]) > len(cluster_positions[index]):
                 index, other = other, index
+            floor = glue_threshold
+            if levels is not None and valley is not None:
+                loudest_index = max(
+                    levels[position] for position in cluster_positions[index]
+                )
+                loudest_other = max(
+                    levels[position] for position in cluster_positions[other]
+                )
+                if abs(loudest_index - loudest_other) >= QUIET_MERGE_DB:
+                    # Тихая сторона пары: эмбеддинг тихой речи ненадёжен (низкий
+                    # SNR), его сходство с громким голосом занижено даже внутри
+                    # одного человека (0.40-0.45 при разнице уровней 15-20 дБ) —
+                    # бар долины держит осколки соло-записи отдельными голосами.
+                    floor = min(floor, QUIET_MERGE_FLOOR)
+            if best_sim < floor:
+                break
             cluster_positions[index].extend(cluster_positions[other])
             del cluster_positions[other]
         assignment = [0] * count
@@ -1191,10 +1221,14 @@ def _relabel_regions_by_voice(
         return regions, None
 
     clips = []
+    levels = []  # уровень региона в дБFS: тихие регионы дают ненадёжные векторы
     for _label, start_s, end_s in regions:
         start = int(start_s * sample_rate)
         end = max(int(end_s * sample_rate), start + 1)
-        clips.append(audio[start:end])
+        clip = audio[start:end]
+        clips.append(clip)
+        rms = float(np.sqrt(np.mean(clip.astype(np.float64) ** 2)))
+        levels.append(20.0 * float(np.log10(max(rms, 1e-9))))
 
     def embed_progress(fraction: float, message: str) -> None:
         if progress is not None:
@@ -1254,7 +1288,10 @@ def _relabel_regions_by_voice(
 
     cluster_ids = [0] * len(regions)
     core_clusters = _cluster_region_voices(
-        embeddings[core_positions], effective_threshold, min_cluster_size
+        embeddings[core_positions],
+        effective_threshold,
+        min_cluster_size,
+        levels=[levels[index] for index in core_positions],
     )
     members: dict[int, list[np.ndarray]] = {}
     for position_in_core, cluster in enumerate(core_clusters):

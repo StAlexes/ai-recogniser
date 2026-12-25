@@ -1312,6 +1312,57 @@ def test_cluster_region_voices_real_second_voice_survives_dominant_glue() -> Non
     assert len(set(clusters)) == 2
 
 
+def _volume_swing_geometry(seed: int = 11) -> tuple[np.ndarray, list[float]]:
+    """4 региона одного голоса: громкая пара + 2 тихих осколка (volume-test).
+
+    Воспроизведение живого случая (live-запись 20261225-140703, пользователь
+    двигал ползунок громкости микрофона): громкие регионы кластеруются
+    (сходство 0.75), тихие осколки (−36…−41 дБFS) дают 0.24-0.45 ко всем —
+    низкий SNR, гейн-нормализация уровня это не выправляет.  Долина попарных
+    сходств (~0.6) держит осколки отдельными кластерами, пока неизвестно,
+    что они тихие.
+    """
+    dim = 256
+    rng = np.random.default_rng(seed)
+    base = np.zeros(dim)
+    base[0] = 1.0
+
+    def region(noise_power: float) -> np.ndarray:
+        noise = rng.normal(size=dim)
+        noise -= float(noise @ base) * base
+        noise *= float(np.sqrt(noise_power / float(noise @ noise)))
+        return base + noise
+
+    rows = [
+        region(1.0 / 0.235 - 1.0),  # тихий осколок
+        region(1.0 / 0.75 - 1.0),  # громкая речь
+        region(1.0 / 0.75 - 1.0),
+        region(1.0 / 0.235 - 1.0),
+    ]
+    embeddings = np.vstack(
+        [row / np.linalg.norm(row) for row in rows]
+    ).astype(np.float32)
+    levels = [-36.4, -23.3, -19.7, -41.0]
+    return embeddings, levels
+
+
+def test_cluster_region_voices_quiet_fragments_merge_by_level() -> None:
+    """Тихие осколки соло-записи склеиваются по уровню, а не остаются «спикерами».
+
+    Без уровней бар долины (~0.6) выше сходства тихих осколков с громким
+    голосом (~0.43), и тупик дробления оставляет три кластера — живой случай
+    «Найдено спикеров: 3» на соло-записи.  С уровнями пара «тихий ↔ громкий»
+    (разница ≥ QUIET_MERGE_DB) клеится по абсолютному полу — один спикер.
+    """
+    embeddings, levels = _volume_swing_geometry()
+    without_levels = diarization._cluster_region_voices(embeddings, 0.56, 8)
+    assert len(set(without_levels)) == 3
+    with_levels = diarization._cluster_region_voices(
+        embeddings, 0.56, 8, levels=levels
+    )
+    assert set(with_levels) == {0}
+
+
 def test_longer_file_adapts_threshold_and_merges() -> None:
     """Контроль: 30 регионов (2 голоса × 15) — адаптация спасает дробление."""
     embeddings = _voice_embeddings(15)  # 30 регионов
@@ -1391,6 +1442,48 @@ def test_relabel_regions_by_voice_merges_fragmented_voice(monkeypatch) -> None:
     assert len(set(labels[:8])) == 1
     assert len(set(labels[8:])) == 1
     assert labels[0] != labels[8]  # разные голоса не сливаются
+
+
+def test_relabel_regions_by_voice_passes_region_levels(monkeypatch) -> None:
+    """Уровни регионов доходят до кластеризации (дБFS, порядок регионов)."""
+    embeddings = _voice_embeddings(8)
+    monkeypatch.setattr(
+        diarization,
+        "load_se",
+        lambda *_args, **_kwargs: QueueSpeakerEmbedding(embeddings),
+    )
+    captured: dict[str, object] = {}
+    real_cluster = diarization._cluster_region_voices
+
+    def spy(cluster_embeddings, threshold, min_cluster_size, **kwargs):
+        captured["levels"] = kwargs.get("levels")
+        captured["count"] = len(cluster_embeddings)
+        return real_cluster(cluster_embeddings, threshold, min_cluster_size, **kwargs)
+
+    monkeypatch.setattr(diarization, "_cluster_region_voices", spy)
+    regions = (
+        [("Спикер 1", float(index), float(index + 1)) for index in range(8)]
+        + [("Спикер 2", float(8 + index), float(9 + index)) for index in range(8)]
+    )
+    audio = np.zeros(16 * SAMPLE_RATE, dtype=np.float32)
+    for index in range(16):
+        audio[index * SAMPLE_RATE : (index + 1) * SAMPLE_RATE] = (
+            0.5 if index % 2 == 0 else 0.05
+        )
+
+    diarization._relabel_regions_by_voice(
+        regions,
+        audio,
+        SAMPLE_RATE,
+        cpu_threads=0,
+        threshold=THRESHOLD,
+        min_cluster_size=MIN_CLUSTER_SIZE,
+    )
+    levels = captured["levels"]
+    assert levels is not None
+    assert len(levels) == captured["count"] == 16
+    expected = [-6.02 if index % 2 == 0 else -26.02 for index in range(16)]
+    assert np.allclose(levels, expected, atol=0.1)
 
 
 class NoisyShortSpeakerEmbedding:
