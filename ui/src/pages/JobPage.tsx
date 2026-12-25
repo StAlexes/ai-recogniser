@@ -1719,7 +1719,10 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
               name="recognition"
               stage={job.stages.recognition}
               canStart={
-                job.status !== 'done' && (!isActive(job.status) || job.paused === true)
+                /* На готовой задаче распознавание тоже можно перезапустить:
+                   бэкенд сбрасывает расшифровку, диаризацию и саммари и
+                   прогоняет конвейер заново (см. restart_recognition). */
+                !isActive(job.status) || job.paused === true
               }
               busy={stageBusy !== null}
               now={now}

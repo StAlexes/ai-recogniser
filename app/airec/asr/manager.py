@@ -466,11 +466,18 @@ class JobManager:
         return None
 
     def _source_for_job(self, job: Job) -> Path:
-        """Return the file a (re)start reads from: the temp work copy or the
-        original location the file was added from."""
+        """Return the file a (re)start reads from: the temp work copy, the
+        original location, or the normalized WAV kept in the job folder."""
         source = self._stored_source(job)
         if source is not None:
             return source
+        # Temp-копия исходника удаляется после завершения задачи, а оригинал
+        # мог быть перемещён; нормализованный WAV, сохранённый успешным
+        # прогоном, — это ровно то аудио, которое слушали модели, поэтому
+        # стадии перезапускаются и по нему.
+        stored_wav = self._job_dir(job.id) / "normalized-16k-mono.wav"
+        if stored_wav.is_file():
+            return stored_wav
         if job.source_path or job.original_path:
             # The job keeps no copy of the source any more; when the original
             # is gone, restarting is impossible — say so clearly.
@@ -1538,6 +1545,9 @@ class JobManager:
             # не проигрывает.  Кодируем ДО запуска диаризации и очистки
             # temp-папки: и диаризация, и кодек читают один и тот же source.
             self._make_review_audio(job_id, source, ffmpeg)
+            # Нормализованный WAV — в папку задачи: из него работают
+            # перезапуски стадий после чистки temp-копии исходника.
+            self._store_normalized_audio(job_id, work_dir)
             # Рабочая папка удаляется сразу, только когда диаризации не будет:
             # если источник — temp-копия файла в этой папке (загрузка в окне,
             # live-сессия), воркер диаризации читает именно его, и очистку
@@ -1686,6 +1696,22 @@ class JobManager:
             encode_review_mp3(source, self._review_audio_path(job_id), ffmpeg=ffmpeg)
         except Exception:
             log.exception("cannot encode review audio for %s", job_id)
+
+    def _store_normalized_audio(self, job_id: str, work_dir: Path) -> None:
+        """Keep the normalized WAV in the job folder for stage restarts.
+
+        Best effort, как и _make_review_audio: без сохранённого аудио
+        перезапуск стадий на загруженных файлах упирается в «Исходный файл
+        перемещён или удалён» (temp-копия чистится после задачи).
+        """
+        src = work_dir / "normalized-16k-mono.wav"
+        if not src.is_file():
+            return
+        dst = self._job_dir(job_id) / "normalized-16k-mono.wav"
+        try:
+            shutil.move(str(src), str(dst))
+        except OSError:
+            log.exception("cannot store normalized audio for %s", job_id)
 
     def ensure_review_audio(self, job_id: str) -> Path | None:
         """Return the review MP3, encoding it on demand for older jobs.

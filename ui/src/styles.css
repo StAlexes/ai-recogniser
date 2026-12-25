@@ -754,18 +754,13 @@ textarea {
   margin-top: 2px;
 }
 
-.detail-stages {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 6px 22px;
-  padding: 0 16px 12px;
-}
-
 /* Полоса плеера над карточками этапов: та же панель, что в проверке
-   спикеров; отступы совпадают с рядом карточек, чтобы плеер читался
-   частью этого блока. */
+   спикеров.  Горизонтальных паддингов нет — блоки лежат внутри
+   .job-toolbar (padding 12px 16px) и выравниваются по краям ряда
+   «Пресет/Словарь»; свои 16px давали двойной отступ и «плашки»,
+   висящие внутри карточки. */
 .job-stage-player {
-  padding: 2px 16px 6px;
+  padding: 2px 0 6px;
 }
 
 .job-stage-controls {
@@ -774,7 +769,7 @@ textarea {
      при узком окне ряд управления этапами не складывается в 2+1. */
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 10px;
-  padding: 4px 16px 12px;
+  padding: 4px 0 12px;
 }
 
 .job-stage-control {
@@ -940,10 +935,6 @@ textarea {
 
 .job-toolbar-actions .fui-Button {
   flex: 0 0 auto;
-}
-
-.job-toolbar .detail-stages {
-  padding: 0;
 }
 
 /* Группы селекторов (пресет диаризации, словарь саммари) — слева в той же
