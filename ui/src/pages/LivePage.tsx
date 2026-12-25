@@ -73,6 +73,7 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue }: LivePageProps)
   const [gain, setGain] = useState(1);
   const gainDirty = useRef(false);
   const gainTimer = useRef<number | undefined>(undefined);
+  const clearedJobId = useRef<string | null>(null);
   const textRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -87,6 +88,16 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue }: LivePageProps)
           setState(fresh);
           if (!gainDirty.current) {
             setGain(fresh.gain);
+          }
+          // Карточка последней задачи живёт до следующей сессии — в том числе
+          // после перезагрузки страницы: ядро помнит last_job_id до своего
+          // перезапуска. Удалённую задачу (404) повторно не поднимаем.
+          if (
+            fresh.status === 'idle' &&
+            fresh.last_job_id &&
+            fresh.last_job_id !== clearedJobId.current
+          ) {
+            setSavedJobId((current) => current ?? fresh.last_job_id);
           }
           // Запись — 4 Гц, чтобы индикатор уровня был живым; остальное реже.
           timer = window.setTimeout(
@@ -162,8 +173,10 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue }: LivePageProps)
             onAuthError();
             return;
           }
-          // Задача могла быть удалена — карточку больше не показываем.
+          // Задача могла быть удалена — карточку больше не показываем
+          // (и не поднимаем снова из last_job_id в поллинге).
           if (error instanceof ApiError && error.status === 404) {
+            clearedJobId.current = savedJobId;
             setSavedJobId(null);
             return;
           }
@@ -206,7 +219,16 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue }: LivePageProps)
         const fresh = await action();
         setState(fresh);
         if (fresh.status === 'idle') {
-          setSavedJobId(fresh.last_job_id);
+          // Остановка возвращает свежую задачу в job_id (last_job_id там
+          // мог быть ещё предыдущей), остальные действия — только
+          // last_job_id: после «Отменить» карточка остаётся с прежней задачей.
+          const stoppedJobId = (fresh as { job_id?: string | null }).job_id ?? null;
+          if (stoppedJobId) {
+            clearedJobId.current = null;
+            setSavedJobId(stoppedJobId);
+          } else {
+            setSavedJobId(fresh.last_job_id);
+          }
         }
       } catch (error) {
         if (error instanceof AuthError) {

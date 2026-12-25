@@ -432,6 +432,13 @@ def test_live_api_roundtrip(tmp_path: Path, fast_tick: None) -> None:
         stopped = client.post("/api/v1/live/stop", headers=headers).json()
         assert stopped["status"] == "idle"
         assert stopped["job_id"]
+        # Контракт карточки задачи на закладке: и ответ stop, и состояние в
+        # простое несут свежий last_job_id (UI показывает по нему карточку,
+        # в том числе после перезагрузки страницы).
+        assert stopped["last_job_id"] == stopped["job_id"]
+        assert client.get("/api/v1/live/current", headers=headers).json()[
+            "last_job_id"
+        ] == stopped["job_id"]
         job = client.get(f"/api/v1/jobs/{stopped['job_id']}", headers=headers).json()
         assert job["status"] == "done"
         assert "фрагмент" in job["text"]

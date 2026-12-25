@@ -94,6 +94,10 @@ def stop(request: Request) -> dict[str, Any]:
             text=str(state.get("text") or ""),
         )
         manager.set_last_job(job.id)
+        # Состояние собрано до set_last_job — без этого ответ уносил бы
+        # предыдущий (обычно пустой) last_job_id, и карточка задачи на
+        # закладке не появлялась.
+        state["last_job_id"] = job.id
     return {"job_id": job.id if job else None, **state, "status": "idle"}
 
 
