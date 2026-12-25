@@ -43,6 +43,8 @@ interface LivePageProps {
   onAuthError: () => void;
   onOpenJob: (jobId: string) => void;
   onOpenQueue: () => void;
+  /** Открытие с параметром ?live=1 (трей, ссылки): сразу начать запись. */
+  autoStart?: boolean;
 }
 
 const STATUS_LABELS: Record<LiveState['status'], string> = {
@@ -63,7 +65,7 @@ function formatTimer(seconds: number | null): string {
   return hh > 0 ? `${hh}:${two(mm)}:${two(ss)}` : `${two(mm)}:${two(ss)}`;
 }
 
-export function LivePage({ onAuthError, onOpenJob, onOpenQueue }: LivePageProps) {
+export function LivePage({ onAuthError, onOpenJob, onOpenQueue, autoStart = false }: LivePageProps) {
   const [state, setState] = useState<LiveState | null>(null);
   const [busy, setBusy] = useState<'start' | 'stop' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -74,6 +76,7 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue }: LivePageProps)
   const gainDirty = useRef(false);
   const gainTimer = useRef<number | undefined>(undefined);
   const clearedJobId = useRef<string | null>(null);
+  const autoStartFired = useRef(false);
   const textRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -250,6 +253,24 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue }: LivePageProps)
   const handleStop = useCallback(async () => {
     await run(stopLive, 'stop');
   }, [run]);
+
+  // Автозапуск из трея и внешних ссылок (?live=1): ждём первое состояние —
+  // если сессия уже идёт, повторный клик по пункту меню не ловит 409.
+  useEffect(() => {
+    if (!autoStart || autoStartFired.current || state === null) {
+      return;
+    }
+    autoStartFired.current = true;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('live')) {
+      url.searchParams.delete('live');
+      window.history.replaceState({}, '', url);
+    }
+    if (state.status === 'idle') {
+      setSavedJobId(null);
+      void run(startLive, 'start');
+    }
+  }, [autoStart, state, run]);
 
   const status = state?.status ?? 'idle';
   const active = status !== 'idle';

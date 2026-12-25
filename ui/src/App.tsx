@@ -33,11 +33,17 @@ function initialJobFromUrl(): string | null {
   return value !== null && value.trim() !== '' ? value : null;
 }
 
+// Открытие из трея/ссылок (?live=1): страница реального времени + автозапись.
+function initialLiveRequest(): boolean {
+  return new URLSearchParams(window.location.search).has('live');
+}
+
 export function App() {
   const { resolved, setMode } = useAppTheme();
   const core = useCoreStatus();
-  const [page, setPage] = useState<PageKey>('queue');
+  const [page, setPage] = useState<PageKey>(initialLiveRequest() ? 'live' : 'queue');
   const [selectedJobId, setSelectedJobId] = useState<string | null>(initialJobFromUrl);
+  const [liveAutostart, setLiveAutostart] = useState(initialLiveRequest);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [authLost, setAuthLost] = useState(false);
   // null — ещё не выяснено; true — нужен мастер первого запуска
@@ -52,13 +58,23 @@ export function App() {
     }
   }, []);
 
+  const clearLiveParam = useCallback((): void => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('live')) {
+      url.searchParams.delete('live');
+      window.history.replaceState({}, '', url);
+    }
+  }, []);
+
   const navigate = useCallback(
     (next: PageKey): void => {
       setPage(next);
       setSelectedJobId(null);
+      setLiveAutostart(false);
       clearJobParam();
+      clearLiveParam();
     },
-    [clearJobParam],
+    [clearJobParam, clearLiveParam],
   );
 
   const openJob = useCallback((jobId: string): void => {
@@ -202,6 +218,7 @@ export function App() {
             onOpenQueue={() => {
               navigate('queue');
             }}
+            autoStart={liveAutostart}
           />
         );
       case 'glossary':

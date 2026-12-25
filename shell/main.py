@@ -803,6 +803,7 @@ class TrayIcon:
 
         menu = pystray.Menu(
             pystray.MenuItem("Открыть", self._on_open, default=True),
+            pystray.MenuItem("Реальное время", self._on_live),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Пауза очереди", _noop, enabled=False),
             pystray.MenuItem("Последний результат", _noop, enabled=False),
@@ -834,6 +835,16 @@ class TrayIcon:
             self._window.evaluate_js("window.location.hash='#/settings'")
         except Exception:
             LOG.debug("cannot switch the window to the settings route", exc_info=True)
+
+    def _on_live(self, _icon: Any = None, _item: Any = None) -> None:
+        # Полная навигация с query-параметром (как ?job= у уведомлений):
+        # UI открывает закладку «Реальное время» и сам запускает запись,
+        # повторный клик при активной сессии не ломает её.
+        self.show_window()
+        try:
+            self._window.evaluate_js("window.location.href='/?live=1'")
+        except Exception:
+            LOG.debug("cannot open the live page from the tray", exc_info=True)
 
     def _on_quit(self, _icon: Any = None, _item: Any = None) -> None:
         # Leave the pystray callback before stopping the icon to avoid deadlocks.
