@@ -1530,9 +1530,27 @@ class JobManager:
             if stale:
                 self._cleanup_source(work_dir)
                 return
+            # Компактный MP3 для прослушивания в проверке спикеров: оригинал —
+            # часто видеофайл на сотни мегабайт или контейнер, который WebView2
+            # не проигрывает.  Кодируем ДО запуска диаризации и очистки
+            # temp-папки: и диаризация, и кодек читают один и тот же source.
+            self._make_review_audio(job_id, source, ffmpeg)
+            # Рабочая папка удаляется сразу, только когда диаризации не будет:
+            # если источник — temp-копия файла в этой папке (загрузка в окне,
+            # live-сессия), воркер диаризации читает именно его, и очистку
+            # выполняет он по завершении этапа (раньше папка удалялась сразу
+            # после запуска этапа, и диаризация на загруженных файлах ловила
+            # «ffmpeg не смог прочитать файл: No such file or directory»).
+            defer_cleanup = auto_diarize and source.parent == work_dir
+            if not settings.keep_extracted_audio and not defer_cleanup:
+                self._cleanup_source(work_dir)
             if auto_diarize:
                 try:
-                    self._start_diarization(job_id, auto=True)
+                    self._start_diarization(
+                        job_id,
+                        auto=True,
+                        source_dir=work_dir if defer_cleanup else None,
+                    )
                 except Exception as exc:  # keep transcript; summary can still run
                     log.exception("cannot queue diarization for %s", job_id)
                     self.fail_diarization(job_id, f"Диаризация: {exc}")
@@ -1542,13 +1560,6 @@ class JobManager:
                         self._pipeline_finished(job_id)
             elif auto_summary:
                 self._start_summary(job_id, auto=True)
-            if not settings.keep_extracted_audio:
-                self._cleanup_source(work_dir)
-            # Компактный MP3 для прослушивания в проверке спикеров: оригинал —
-            # часто видеофайл на сотни мегабайт или контейнер, который WebView2
-            # не проигрывает.  Кодирование уходит в фоне относительно этапов —
-            # диаризация/саммари уже запущены выше и не ждут его.
-            self._make_review_audio(job_id, source, ffmpeg)
         except JobCancelled:
             log.info("job %s stopped after cancellation", job_id)
             self._cleanup_source(work_dir)
@@ -2430,7 +2441,13 @@ class JobManager:
     # ------------------------------------------------------------------ #
     # Diarization stage
     # ------------------------------------------------------------------ #
-    def _start_diarization(self, job_id: str, *, auto: bool = False) -> Job:
+    def _start_diarization(
+        self,
+        job_id: str,
+        *,
+        auto: bool = False,
+        source_dir: Path | None = None,
+    ) -> Job:
         with self._lock:
             job = self._jobs.get(job_id) or self.get(job_id)
             if job is None:
@@ -2488,7 +2505,7 @@ class JobManager:
         work_dir = self._paths.temp / "jobs" / f"{job_id}-diarization-{token}"
         try:
             future = self._executor.submit(
-                self._run_diarization, job_id, source, work_dir, token
+                self._run_diarization, job_id, source, work_dir, token, source_dir
             )
         except RuntimeError as exc:
             self.fail_diarization(job_id, f"Не удалось запустить диаризацию: {exc}")
@@ -2499,7 +2516,12 @@ class JobManager:
         return job
 
     def _run_diarization(
-        self, job_id: str, source: Path, work_dir: Path, token: int
+        self,
+        job_id: str,
+        source: Path,
+        work_dir: Path,
+        token: int,
+        source_dir: Path | None = None,
     ) -> None:
         settings = self._settings()
 
@@ -2624,6 +2646,10 @@ class JobManager:
         finally:
             if not settings.keep_extracted_audio:
                 self._cleanup_source(work_dir)
+                # Папка с temp-копией источника (см. defer_cleanup в runner):
+                # пока этап читал файл, удалять её было нельзя.
+                if source_dir is not None:
+                    self._cleanup_source(source_dir)
 
     def fail_diarization(self, job_id: str, error: str) -> None:
         with self._lock:

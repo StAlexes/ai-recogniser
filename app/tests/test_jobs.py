@@ -67,6 +67,22 @@ def wait_done(manager: JobManager, job_id: str, timeout: float = 5.0) -> Job:
     raise AssertionError("job did not finish")
 
 
+def wait_source_gone(manager: JobManager, job_id: str, timeout: float = 5.0) -> None:
+    """Дождаться фоновой чистки temp-папки задачи.
+
+    Статус ``done`` ставится до удаления рабочей папки (housekeeping идёт
+    после), а тесты перезапуска проверяют именно поведение «после чистки» —
+    без ожидания гонка с воркером делает проверку мерцающей.
+    """
+    job = manager.get(job_id)
+    assert job is not None
+    work_dir = manager._paths.temp / "jobs" / job_id
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and work_dir.exists():
+        time.sleep(0.02)
+    assert not work_dir.exists()
+
+
 def test_manager_transcribes_and_persists(tmp_path: Path) -> None:
     paths = paths_for(tmp_path)
     manager = JobManager(paths, lambda: Settings(), transcriber=fake_transcriber)
@@ -584,6 +600,7 @@ def test_restart_fails_clearly_when_original_is_gone(tmp_path: Path) -> None:
     assert finished.status == "done"
 
     original.unlink()
+    wait_source_gone(manager, job.id)
     with pytest.raises(FileNotFoundError, match="перемещён или удалён"):
         manager.restart_recognition(job.id)
 
@@ -592,6 +609,7 @@ def test_restart_fails_clearly_when_original_is_gone(tmp_path: Path) -> None:
     upload3.write_bytes(b"RIFF....WAVEfmt ")
     job_no_path = manager.submit(upload3, "anon.wav", "gigaam-v3-e2e-ctc")
     done = wait_done(manager, job_no_path.id)
+    wait_source_gone(manager, done.id)
     with pytest.raises(FileNotFoundError, match="перемещён или удалён"):
         manager.restart_recognition(done.id)
     manager.shutdown()
