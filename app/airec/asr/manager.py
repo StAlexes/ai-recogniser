@@ -946,6 +946,128 @@ class JobManager:
         hours, minutes, seconds = match.groups()
         return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
+    # ------------------------------------------------------------------ #
+    # Задачи из live-сессий (распознавание в реальном времени)
+    # ------------------------------------------------------------------ #
+    def vad_overrides(self) -> tuple[float, int, float, int]:
+        """Публичный доступ к калиброванным VAD-опциям (для live-сессий)."""
+        return self._effective_vad_overrides()
+
+    def create_live_job(
+        self,
+        *,
+        recording: Path | None,
+        filename: str,
+        model_id: str,
+        duration_s: float,
+        elapsed_s: float,
+        segments: list[dict[str, Any]],
+        text: str,
+    ) -> Job:
+        """Создать задачу из live-сессии: распознавание уже готово.
+
+        Запись (WAV) кладётся в рабочую папку задачи, как загруженный файл;
+        этап распознавания отмечается готовым, саммаризация — по обычным
+        правилам автоконвейера (настройка «Автоматически запускать
+        суммаризацию»).  Диаризации у live-записи нет.
+        """
+        settings = self._settings()
+        job_id = f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}"
+        work_dir = self._paths.temp / "jobs" / job_id
+        work_dir.mkdir(parents=True, exist_ok=True)
+        source: Path | None = None
+        if recording is not None:
+            source = work_dir / "input.wav"
+            shutil.move(str(recording), source)
+        job = Job(
+            id=job_id,
+            filename=_safe_name(filename),
+            model=model_id,
+            status="done",
+            phase="Готово",
+            progress=1.0,
+            size_bytes=source.stat().st_size if source else 0,
+            audio_format="wav" if source else "",
+            duration_s=round(duration_s, 3) if duration_s > 0 else None,
+            elapsed_s=round(elapsed_s, 3) if elapsed_s > 0 else None,
+            rtf=round(duration_s / elapsed_s, 2) if elapsed_s > 0 and duration_s > 0 else None,
+            segments=list(segments),
+            text=text,
+            source_path=str(source) if source else None,
+        )
+        transcript_text = export_txt(list(segments)) or text
+        transcript_path = self._job_dir(job_id) / "transcript.txt"
+        transcript_path.parent.mkdir(parents=True, exist_ok=True)
+        transcript_path.write_text(transcript_text + "\n", encoding="utf-8", newline="\n")
+        job.result_file = str(transcript_path)
+        # Этап 1 — готовый простой транскрипт; диаризация live-записи не идёт.
+        job.text_plain = transcript_text
+        job.text_speakers = ""
+        job.summary_text = ""
+        self._set_stage(job, "recognition", status=STAGE_DONE, phase="Готово", finished=True)
+        job.stages["recognition"]["elapsed_s"] = round(elapsed_s, 3) if elapsed_s > 0 else None
+        self._set_stage(
+            job,
+            "diarization",
+            status=STAGE_SKIPPED,
+            phase="Нет данных о спикерах",
+            progress=0.0,
+        )
+        has_text = bool(text.strip())
+        auto_summary = False
+        if settings.summarize_enabled and has_text:
+            if self._summary_runner is None:
+                self._set_stage(
+                    job,
+                    "summary",
+                    status=STAGE_ERROR,
+                    phase=(
+                        "Саммари не настроено. Выберите провайдера и "
+                        "модель в настройках саммари."
+                    ),
+                    progress=1.0,
+                )
+            else:
+                auto_summary = True
+                self._set_stage(
+                    job,
+                    "summary",
+                    status=STAGE_PENDING,
+                    phase="Ожидает запуска",
+                    progress=0.0,
+                )
+        elif has_text:
+            self._set_stage(
+                job,
+                "summary",
+                status=STAGE_PENDING,
+                phase="Можно запросить",
+                progress=0.0,
+            )
+        else:
+            self._set_stage(
+                job,
+                "summary",
+                status=STAGE_SKIPPED,
+                phase="Нет текста",
+                progress=0.0,
+            )
+        job.pipeline_active = auto_summary
+        with self._lock:
+            self._jobs[job.id] = job
+            try:
+                self._persist(job)
+            except OSError:
+                log.exception("cannot persist live job %s", job.id)
+        if auto_summary:
+            try:
+                self._start_summary(job_id, auto=True)
+            except Exception:
+                log.exception("cannot auto-start summary for live job %s", job_id)
+                self._pipeline_finished(job_id)
+        log.info("live job created: %s (%s)", job.id, job.filename)
+        return job
+
     def _prepare_run_source(self, job: Job) -> tuple[Path, Path]:
         """Вернуть ``(исходник, рабочая папка)`` для запуска задачи."""
         work_dir = self._paths.temp / "jobs" / job.id

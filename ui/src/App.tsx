@@ -12,6 +12,7 @@ import { useAppTheme } from './hooks/useAppTheme';
 import { useCoreStatus } from './hooks/useCoreStatus';
 import { JobPage } from './pages/JobPage';
 import { GlossaryPage } from './pages/GlossaryPage';
+import { LivePage } from './pages/LivePage';
 import { ModelsPage } from './pages/ModelsPage';
 import { QueuePage } from './pages/QueuePage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -21,6 +22,7 @@ const FALLBACK_VERSION = '0.1.0-dev';
 
 const PAGE_TITLES: Record<PageKey, string> = {
   queue: 'Очередь',
+  live: 'Реальное время',
   glossary: 'Словарь терминов',
   settings: 'Настройки',
   models: 'Менеджер ИИ-моделей',
@@ -191,6 +193,16 @@ export function App() {
           />
         ) : (
           <QueuePage onAuthError={handleAuthError} onOpenJob={openJob} />
+        );
+      case 'live':
+        return (
+          <LivePage
+            onAuthError={handleAuthError}
+            onOpenJob={openJob}
+            onOpenQueue={() => {
+              navigate('queue');
+            }}
+          />
         );
       case 'glossary':
         return <GlossaryPage onAuthError={handleAuthError} />;

@@ -106,6 +106,27 @@ if (-not (Test-Path $Exe)) {
     throw "Build finished but exe is missing: $Exe"
 }
 
+# --- Bundle the cached FFmpeg build into dist\bin -------------------------- #
+# FFmpeg is not part of the PyInstaller bundle: the app downloads the LGPL
+# build (BtbN, checksum-verified) on first non-WAV file.  Each released build
+# ships it in bin\ so the exe works offline right away.  RELEASE RULE: before
+# building a new version, refresh the FFmpeg cache (BtbN rolling "latest") so
+# the shipped build does not go stale — see docs/BUILD.md.
+$FfmpegCacheDirs = @(
+    (Join-Path $env:LOCALAPPDATA "AIRecogniser\runtime\ffmpeg"),
+    (Join-Path $Root "data\runtime\ffmpeg")
+) | Where-Object { Test-Path (Join-Path $_ "ffmpeg.exe") }
+if ($FfmpegCacheDirs) {
+    $FfmpegSource = $FfmpegCacheDirs[0]
+    $BinDir = Join-Path $VersionedDist "bin"
+    New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
+    Copy-Item -Path (Join-Path $FfmpegSource "*.exe") -Destination $BinDir -Force
+    Copy-Item -Path (Join-Path $FfmpegSource "*.dll") -Destination $BinDir -Force
+    Write-Host "FFmpeg bundled from: $FfmpegSource"
+} else {
+    Write-Host "FFmpeg cache not found - the build will download it on first non-WAV file."
+}
+
 $SizeMb = [math]::Round((Get-Item $Exe).Length / 1MB, 1)
 Write-Host ""
 Write-Host "Built: $Exe"

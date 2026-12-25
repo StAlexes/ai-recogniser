@@ -9,12 +9,13 @@ import {
   DoorRegular,
   InfoRegular,
   ListRegular,
+  MicRegular,
   SettingsRegular,
 } from '@fluentui/react-icons';
 import { hasDesktopBridge, quitApp } from '../desktop';
 import { StatusDot } from './StatusDot';
 
-export type PageKey = 'queue' | 'glossary' | 'settings' | 'models';
+export type PageKey = 'queue' | 'live' | 'glossary' | 'settings' | 'models';
 
 interface NavItem {
   key: PageKey;
@@ -24,6 +25,7 @@ interface NavItem {
 
 const NAV_ITEMS: readonly NavItem[] = [
   { key: 'queue', label: 'Очередь', icon: <ListRegular /> },
+  { key: 'live', label: 'Реальное время', icon: <MicRegular /> },
   { key: 'glossary', label: 'Словарь терминов', icon: <BookOpenRegular /> },
   { key: 'settings', label: 'Настройки', icon: <SettingsRegular /> },
 ];

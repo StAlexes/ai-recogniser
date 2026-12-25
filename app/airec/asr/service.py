@@ -183,6 +183,33 @@ def _language_kwargs(model_id: str, language: str) -> dict[str, Any]:
     return {}
 
 
+def recognize_live_span(
+    model: Any,
+    waveform: Any,
+    *,
+    language_kwargs: dict[str, Any] | None = None,
+) -> tuple[str, tuple[str, ...], tuple[float, ...]]:
+    """Recognize one VAD-cut speech span for the live (microphone) mode.
+
+    *waveform* is a float32 mono array at the model's sample rate.  Token
+    times returned by onnx-asr are relative to the span start; the caller
+    shifts them onto the session timeline.  Returns
+    ``(text, tokens, relative_token_times)``.
+    """
+    result = model.with_timestamps().recognize(
+        waveform, sample_rate=SAMPLE_RATE, **dict(language_kwargs or {})
+    )
+    text = (getattr(result, "text", "") or "").strip()
+    tokens = tuple(getattr(result, "tokens", None) or ())
+    timestamps = getattr(result, "timestamps", None) or ()
+    times = (
+        tuple(float(value) for value in timestamps)
+        if len(timestamps) == len(tokens)
+        else ()
+    )
+    return text, tokens, times
+
+
 def _recognize_fixed_windows(
     model: Any,
     wav_path: Path,

@@ -16,9 +16,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from airec.api import glossary as glossary_api
 from airec.api import jobs, models, system
+from airec.api import live as live_api
 from airec.api import llm as llm_api
 from airec.api import models as models_api
 from airec.api import settings as settings_api
+from airec.asr.live import LiveSessionManager
 from airec.asr.manager import JobManager
 from airec.core.config import Settings
 from airec.core.paths import AppPaths
@@ -66,6 +68,9 @@ def create_app(
         try:
             yield
         finally:
+            live = getattr(application.state, "live", None)
+            if live is not None:
+                live.shutdown()
             manager = getattr(application.state, "jobs", None)
             if manager is not None:
                 manager.shutdown()
@@ -91,6 +96,12 @@ def create_app(
         summary_runner=llm_api.make_summary_runner(app),
     )
     app.state.models = ModelManager(paths.models)
+    app.state.live = LiveSessionManager(
+        lambda: app.state.settings,
+        lambda: app.state.jobs.vad_overrides(),
+        temp_dir=paths.temp / "live",
+        models_dir=paths.models,
+    )
 
     app.add_middleware(TokenAuthMiddleware, token=token, enabled=auth_enabled)
     app.add_middleware(
@@ -107,6 +118,7 @@ def create_app(
     app.include_router(glossary_api.router)
     app.include_router(llm_api.router)
     app.include_router(models_api.router)
+    app.include_router(live_api.router)
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str]:

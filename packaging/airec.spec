@@ -32,7 +32,7 @@ hiddenimports = [
     "uvicorn.lifespan.off",
     "anyio._backends._asyncio",
     "airec.api.app",
-    "airec.api.rag",
+    "airec.api.live",
     "airec.asr.audio",
     "airec.asr.manager",
     "airec.asr.service",
@@ -40,7 +40,6 @@ hiddenimports = [
     "airec.integrations.windows",
     "airec.llm.runtime",
     "airec.notify.windows_toast",
-    "airec.rag.client",
     "multipart",
     "python_multipart",
 ]
@@ -57,6 +56,7 @@ for package in (
     "pystray",
     "onnx_asr",
     "onnxruntime",
+    "sounddevice",
     "multipart",
     "python_multipart",
 ):

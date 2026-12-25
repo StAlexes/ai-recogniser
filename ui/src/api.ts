@@ -573,6 +573,55 @@ export function startJob(jobId: string): Promise<JobDetail> {
   );
 }
 
+/** Режим распознавания в реальном времени (микрофон, одна активная сессия). */
+export type LiveStatus = 'idle' | 'recording' | 'paused';
+
+export interface LiveState {
+  status: LiveStatus;
+  started_at: string | null;
+  /** Длительность захваченного аудио (паузы не считаются). */
+  elapsed_s: number | null;
+  /** Время вычислений (VAD + распознавание) — для честного RTF задачи. */
+  compute_seconds: number | null;
+  text: string;
+  segment_count: number;
+  model: string | null;
+  /** Фактическая модель VAD (может отличаться при автоподмене). */
+  vad_model: string | null;
+  error: string | null;
+  /** Задача, созданная последней остановкой сессии. */
+  last_job_id: string | null;
+}
+
+export function getLiveState(): Promise<LiveState> {
+  return request<LiveState>('/api/v1/live/current', { timeoutMs: 10_000 });
+}
+
+export function startLive(): Promise<LiveState> {
+  return request<LiveState>('/api/v1/live/start', { method: 'POST', timeoutMs: 60_000 });
+}
+
+export function pauseLive(): Promise<LiveState> {
+  return request<LiveState>('/api/v1/live/pause', { method: 'POST' });
+}
+
+export function resumeLive(): Promise<LiveState> {
+  return request<LiveState>('/api/v1/live/resume', { method: 'POST' });
+}
+
+export function stopLive(): Promise<LiveState & { job_id: string | null }> {
+  return request<LiveState & { job_id: string | null }>('/api/v1/live/stop', {
+    method: 'POST',
+    // Остановка ждёт финализации: закрытие последнего отрезка VAD и его
+    // распознавание (первый запуск может грузить модель).
+    timeoutMs: 200_000,
+  });
+}
+
+export function discardLive(): Promise<LiveState> {
+  return request<LiveState>('/api/v1/live/discard', { method: 'POST' });
+}
+
 export type StageAction = 'start' | 'stop' | 'restart';
 
 export function stageAction(
