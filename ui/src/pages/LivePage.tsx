@@ -4,7 +4,6 @@ import {
   Button,
   MessageBar,
   MessageBarBody,
-  Slider,
   Spinner,
 } from '@fluentui/react-components';
 import {
@@ -30,6 +29,7 @@ import {
 } from '../api';
 import type { JobDetail, LiveState } from '../api';
 import { PageHeader } from '../components/PageHeader';
+import { SeekSlider } from '../components/PlayerControls';
 import { formatBytes } from '../format';
 import {
   StageProgress,
@@ -128,14 +128,14 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue, autoStart = fals
     };
   }, [onAuthError]);
 
-  const handleGainChange = useCallback((_event: unknown, data: { value: number }) => {
-    setGain(data.value);
+  const handleGainChange = useCallback((value: number) => {
+    setGain(value);
     gainDirty.current = true;
     if (gainTimer.current !== undefined) {
       window.clearTimeout(gainTimer.current);
     }
     gainTimer.current = window.setTimeout(() => {
-      setLiveGain(data.value)
+      setLiveGain(value)
         .then(() => {
           gainDirty.current = false;
         })
@@ -372,14 +372,14 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue, autoStart = fals
           </span>
           <div className="live-gain">
             <span className="live-gain-label">Громкость</span>
-            <Slider
+            <SeekSlider
               className="live-gain-slider"
               min={0}
               max={2}
               step={0.05}
               value={gain}
               onChange={handleGainChange}
-              aria-label="Громкость микрофона"
+              ariaLabel="Громкость микрофона"
             />
             <span className="live-gain-value">{Math.round(gain * 100)}%</span>
           </div>

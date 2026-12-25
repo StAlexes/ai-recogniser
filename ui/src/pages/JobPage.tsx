@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import {
   Badge,
   Button,
@@ -24,7 +24,6 @@ import {
   DocumentArrowRightRegular,
   FolderOpenRegular,
   HistoryRegular,
-  PauseRegular,
   PlayRegular,
   SaveRegular,
   StopRegular,
@@ -60,6 +59,7 @@ import type {
 } from '../api';
 import { PageHeader } from '../components/PageHeader';
 import { Markdown } from '../components/Markdown';
+import { PlayButton, SeekSlider } from '../components/PlayerControls';
 import { hasDesktopBridge, openResultFolder, revealSourceFile, saveResultAs } from '../desktop';
 import { summaryEmailHtml } from '../emailHtml';
 import { formatBytes, formatClock } from '../format';
@@ -346,9 +346,6 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
   const [playerCurrent, setPlayerCurrent] = useState(0);
   const [playerDuration, setPlayerDuration] = useState(0);
   const [playerPlaying, setPlayerPlaying] = useState(false);
-  // Доля пройденного пути для заливки дорожки ползунка (0…100).
-  const playerFillPercent =
-    playerDuration > 0 ? Math.min(100, (playerCurrent / playerDuration) * 100) : 0;
   const reviewListRef = useRef<HTMLUListElement | null>(null);
   // Какие ошибки этапов уже показаны верхним уведомлением — чтобы опрос не
   // дублировал одну и ту же плашку каждые пару секунд.
@@ -1441,34 +1438,26 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
   const playerPanel =
     audioUrl !== null ? (
       <div className="review-player">
-        <button
-          type="button"
-          className="review-play review-play-main"
-          aria-label={playerPlaying ? 'Пауза' : 'Воспроизвести запись'}
+        <PlayButton
+          primary
+          playing={playerPlaying}
+          ariaLabel={playerPlaying ? 'Пауза' : 'Воспроизвести запись'}
           onClick={togglePlayAll}
-        >
-          {playerPlaying ? <PauseRegular /> : <PlayRegular />}
-        </button>
+        />
         <span className="review-clock">
           {formatClock(playerCurrent)}
           {' / '}
           {playerDuration > 0 ? formatClock(playerDuration) : '—:—'}
         </span>
-        {/* Нативный range вместо Fluent Slider: полный контроль над стилем —
-            тонкая дорожка с залитой пройденной частью и круглый бегунок. */}
-        <input
+        <SeekSlider
           className="review-seek"
-          type="range"
           min={0}
           max={playerDuration > 0 ? playerDuration : 1}
           step={0.1}
           value={Math.min(playerCurrent, playerDuration > 0 ? playerDuration : 1)}
           disabled={playerDuration === 0}
-          onChange={(event) => {
-            seekPlayer(Number(event.currentTarget.value));
-          }}
-          aria-label="Позиция воспроизведения"
-          style={{ '--seek-fill': `${playerFillPercent}%` } as CSSProperties}
+          onChange={seekPlayer}
+          ariaLabel="Позиция воспроизведения"
         />
         {/* Скрытый движок воспроизведения: управляется панелью выше. */}
         <audio
@@ -2068,17 +2057,14 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
                                   >
                                     <ArrowPreviousRegular />
                                   </button>
-                                  <button
-                                    type="button"
-                                    className="review-play"
-                                    aria-label={
+                                  <PlayButton
+                                    playing={playing}
+                                    ariaLabel={
                                       playing ? 'Пауза' : `Прослушать отрывки: ${item.label}`
                                     }
                                     disabled={audioUrl === null}
                                     onClick={() => togglePlayCard(item.label)}
-                                  >
-                                    {playing ? <PauseRegular /> : <PlayRegular />}
-                                  </button>
+                                  />
                                   <button
                                     type="button"
                                     className="review-play"
@@ -2185,15 +2171,12 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
                       }
                     >
                       <div className="review-item-top">
-                        <button
-                          type="button"
-                          className="review-play"
-                          aria-label={`Прослушать отрывок с ${formatClock(fragment.start_s)}`}
+                        <PlayButton
+                          playing={false}
+                          ariaLabel={`Прослушать отрывок с ${formatClock(fragment.start_s)}`}
                           disabled={audioUrl === null}
                           onClick={() => playFragment(fragment.start_s, fragment.end_s)}
-                        >
-                          <PlayRegular />
-                        </button>
+                        />
                         <span className="review-time">
                           {formatClock(fragment.start_s)}–
                           {formatClock(fragment.end_s)}

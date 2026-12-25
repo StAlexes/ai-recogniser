@@ -1122,21 +1122,20 @@ textarea {
   white-space: nowrap;
 }
 
-/* Ползунок позиции — нативный range с полной перерисовкой: тонкая скруглённая
-   дорожка, пройденная часть залита фирменным цветом (доля приходит из React
-   в --seek-fill), бегунок — маленький круг, оживающий при наведении. */
-.review-seek {
+/* Ползунок позиции/громкости (общий компонент SeekSlider) — нативный range
+   с полной перерисовкой: тонкая скруглённая дорожка, пройденная часть залита
+   фирменным цветом (доля приходит из React в --seek-fill), бегунок —
+   маленький круг, оживающий при наведении. */
+.seek-slider {
   -webkit-appearance: none;
   appearance: none;
-  flex: 1;
-  min-width: 0;
   height: 18px;
   margin: 0;
   background: transparent;
   cursor: pointer;
 }
 
-.review-seek::-webkit-slider-runnable-track {
+.seek-slider::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 999px;
   background: linear-gradient(
@@ -1146,7 +1145,7 @@ textarea {
   );
 }
 
-.review-seek::-webkit-slider-thumb {
+.seek-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 12px;
   height: 12px;
@@ -1159,23 +1158,29 @@ textarea {
   transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 
-.review-seek:hover:not(:disabled)::-webkit-slider-thumb,
-.review-seek:active:not(:disabled)::-webkit-slider-thumb {
+.seek-slider:hover:not(:disabled)::-webkit-slider-thumb,
+.seek-slider:active:not(:disabled)::-webkit-slider-thumb {
   transform: scale(1.25);
   box-shadow: 0 1px 5px rgba(0, 0, 0, 0.3);
 }
 
-.review-seek:focus-visible {
+.seek-slider:focus-visible {
   outline: none;
 }
 
-.review-seek:focus-visible::-webkit-slider-thumb {
+.seek-slider:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 3px var(--colorBrandBackground2, rgba(15, 108, 189, 0.25));
 }
 
-.review-seek:disabled {
+.seek-slider:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+/* Ползунок позиции в панели плеера — растягивается на свободную ширину. */
+.review-seek {
+  flex: 1;
+  min-width: 0;
 }
 
 /* Скрытый движок воспроизведения под кастомной панелью. */
