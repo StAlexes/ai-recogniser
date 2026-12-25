@@ -7,6 +7,7 @@ import {
   Spinner,
 } from '@fluentui/react-components';
 import {
+  ArrowRightRegular,
   DismissRegular,
   MicSparkleRegular,
   PauseRegular,
@@ -18,14 +19,23 @@ import {
   ApiError,
   AuthError,
   discardLive,
+  getJob,
   getLiveState,
   pauseLive,
   resumeLive,
   startLive,
   stopLive,
 } from '../api';
-import type { LiveState } from '../api';
+import type { JobDetail, LiveState } from '../api';
 import { PageHeader } from '../components/PageHeader';
+import { formatBytes } from '../format';
+import {
+  StageProgress,
+  statusColor,
+  statusLabel,
+  formatDate,
+  formatDuration as formatJobDuration,
+} from '../jobUtils';
 
 interface LivePageProps {
   onAuthError: () => void;
@@ -39,7 +49,7 @@ const STATUS_LABELS: Record<LiveState['status'], string> = {
   paused: 'Пауза',
 };
 
-function formatDuration(seconds: number | null): string {
+function formatTimer(seconds: number | null): string {
   if (seconds === null || seconds < 0) {
     return '00:00';
   }
@@ -56,6 +66,8 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue }: LivePageProps)
   const [busy, setBusy] = useState<'start' | 'stop' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [savedJobId, setSavedJobId] = useState<string | null>(null);
+  const [savedJob, setSavedJob] = useState<JobDetail | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const textRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -90,6 +102,62 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue }: LivePageProps)
       }
     };
   }, [onAuthError]);
+
+  // Карточка последней задачи живёт до следующей сессии: поллинг нужен, пока
+  // автоконвейер (диаризация/саммаризация) продолжает работать в фоне.
+  useEffect(() => {
+    if (savedJobId === null) {
+      setSavedJob(null);
+      return;
+    }
+    let cancelled = false;
+    let timer: number | undefined;
+    const load = (): void => {
+      getJob(savedJobId)
+        .then((job) => {
+          if (cancelled) {
+            return;
+          }
+          setSavedJob(job);
+          const pipeline =
+            job.pipeline_active === true ||
+            job.stages.diarization.status === 'pending' ||
+            job.stages.summary.status === 'pending';
+          timer = window.setTimeout(load, pipeline ? 2000 : 8000);
+        })
+        .catch((error) => {
+          if (cancelled) {
+            return;
+          }
+          if (error instanceof AuthError) {
+            onAuthError();
+            return;
+          }
+          // Задача могла быть удалена — карточку больше не показываем.
+          if (error instanceof ApiError && error.status === 404) {
+            setSavedJobId(null);
+            return;
+          }
+          timer = window.setTimeout(load, 8000);
+        });
+    };
+    load();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [savedJobId, onAuthError]);
+
+  // Секундный тик для живых таймеров этапов на карточке.
+  useEffect(() => {
+    if (savedJobId === null) {
+      return;
+    }
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [savedJobId]);
 
   // Живой текст дорастает снизу — держим прокрутку на последнем слове.
   useEffect(() => {
@@ -200,22 +268,6 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue }: LivePageProps)
           <MessageBarBody>{actionError}</MessageBarBody>
         </MessageBar>
       ) : null}
-      {savedJobId ? (
-        <MessageBar intent="success">
-          <MessageBarBody>
-            Сессия сохранена в очередь. Саммаризация запустится сама, если она включена в
-            настройках.
-          </MessageBarBody>
-          <div className="live-saved-actions">
-            <Button size="small" appearance="primary" onClick={() => onOpenJob(savedJobId)}>
-              Открыть задачу
-            </Button>
-            <Button size="small" onClick={onOpenQueue}>
-              Открыть очередь
-            </Button>
-          </div>
-        </MessageBar>
-      ) : null}
       {liveError ? (
         <MessageBar intent="warning">
           <MessageBarBody>{liveError}</MessageBarBody>
@@ -232,7 +284,7 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue }: LivePageProps)
       <section className="live-card">
         <div className="live-meta">
           <span className={active && status === 'recording' ? 'live-dot recording' : 'live-dot'} aria-hidden="true" />
-          <span className="live-timer">{formatDuration(state?.elapsed_s ?? null)}</span>
+          <span className="live-timer">{formatTimer(state?.elapsed_s ?? null)}</span>
           <span className="live-count">
             {state?.segment_count ?? 0}{' '}
             {declineSegments(state?.segment_count ?? 0)}
@@ -243,6 +295,44 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue }: LivePageProps)
           {state?.text ? state.text : active ? 'Говорите — текст появится здесь…' : 'Нажмите «Начать запись», чтобы распознавать речь с микрофона в реальном времени.'}
         </div>
       </section>
+
+      {savedJobId && savedJob ? (
+        <section className="live-job-card surface" aria-label="Задача последней сессии">
+          <div className="live-job-head">
+            <span className="live-job-caption">Сессия сохранена в очередь</span>
+            <button type="button" className="live-job-title" onClick={() => onOpenJob(savedJob.id)}>
+              <span className="file-name" title={savedJob.filename}>
+                {savedJob.filename}
+              </span>
+            </button>
+            <Badge appearance="tint" color={statusColor(savedJob.status)} size="small">
+              {statusLabel(savedJob.status)}
+            </Badge>
+          </div>
+          <div className="job-meta">
+            {formatDate(savedJob.created_at)} · {savedJob.audio_format.toUpperCase()} ·{' '}
+            {formatBytes(savedJob.size_bytes)}
+            {savedJob.duration_s !== null ? ` · аудио ${formatJobDuration(savedJob.duration_s)}` : ''}
+            {savedJob.rtf !== null ? ` · скорость ${savedJob.rtf}× реального времени` : ''}
+          </div>
+          <div className="job-stages" aria-label={`Этапы задачи ${savedJob.filename}`}>
+            <StageProgress name="recognition" stage={savedJob.stages.recognition} now={now} showElapsed={false} />
+            <StageProgress name="diarization" stage={savedJob.stages.diarization} now={now} showElapsed={false} />
+            <StageProgress name="summary" stage={savedJob.stages.summary} now={now} showElapsed={false} />
+          </div>
+          {savedJob.text ? (
+            <p className="live-job-preview">{savedJob.text}</p>
+          ) : null}
+          <div className="live-saved-actions">
+            <Button size="small" appearance="primary" icon={<ArrowRightRegular />} onClick={() => onOpenJob(savedJob.id)}>
+              Открыть задачу
+            </Button>
+            <Button size="small" onClick={onOpenQueue}>
+              Открыть очередь
+            </Button>
+          </div>
+        </section>
+      ) : null}
     </>
   );
 }

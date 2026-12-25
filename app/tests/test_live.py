@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from airec.api.app import create_app
 from airec.asr import live as live_module
+from airec.asr import manager as manager_module
 from airec.asr.live import LiveError, LiveSessionManager
 from airec.asr.manager import JobManager
 from airec.core.config import Settings
@@ -58,6 +59,24 @@ class FakeVad:
         )
 
 
+class EdgeVad:
+    """VAD с поведением настоящего адаптера у края окна: речь, открытая на
+    конце окна, «закрывается» этим краем (finish), а не паузой."""
+
+    def segment(self, waveform: np.ndarray, sample_rate: int = SR, **_kwargs: object):
+        voiced = np.flatnonzero(np.abs(waveform) > 0.1)
+        if voiced.size == 0:
+            return iter([])
+        first, last = int(voiced[0]), int(voiced[-1])
+        trailing = waveform.size - 1 - last
+        if trailing < int(0.3 * sample_rate):
+            end = waveform.size  # край окна: речь продолжается
+        else:
+            end = last + 1 + int(0.1 * sample_rate)  # закрыто паузой + pad
+        start = max(first - int(0.1 * sample_rate), 0)
+        return iter([(start / sample_rate, end / sample_rate)])
+
+
 class FakeTimestamped:
     def recognize(self, waveform: np.ndarray, sample_rate: int = SR, **_kwargs: object):
         class Result:
@@ -88,6 +107,15 @@ def silence(seconds: float) -> np.ndarray:
 def fast_tick(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(live_module, "TICK_SECONDS", 0.02)
     monkeypatch.setattr(live_module, "load_vad_with_fallback", lambda *a, **k: (FakeVad(), "gigaam-vad"))
+    monkeypatch.setattr(
+        live_module.service, "_load_model", lambda model_id, threads: FakeModel()
+    )
+
+
+@pytest.fixture()
+def edge_tick(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(live_module, "TICK_SECONDS", 0.02)
+    monkeypatch.setattr(live_module, "load_vad_with_fallback", lambda *a, **k: (EdgeVad(), "gigaam-vad"))
     monkeypatch.setattr(
         live_module.service, "_load_model", lambda model_id, threads: FakeModel()
     )
@@ -198,6 +226,30 @@ def test_stop_without_audio_raises(tmp_path: Path, fast_tick: None) -> None:
     assert state["status"] == "recording"  # состояние финализированной сессии
 
 
+def test_edge_closed_span_is_deferred_until_silence(tmp_path: Path, edge_tick: None) -> None:
+    """Отрезок, «закрытый» краем окна, не распознаётся преждевременно.
+
+    Без отложения речь, длящаяся дольше тика, распознавалась обрывком
+    (край окна закрывал отрезок как finish()), а хвост фразы терялся.
+    """
+    manager, callbacks = make_manager(tmp_path)
+    manager.start()
+    feed(callbacks["mic"], speech(2.0))
+    # Пока речь продолжается, отрезок закрыт краем окна — ждём.
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        assert manager.state()["segment_count"] == 0
+        time.sleep(0.05)
+    feed(callbacks["mic"], silence(1.0))
+    state = wait_segments(manager, 1)
+    # Отрезок распознан целиком (2 с речи + pad), а не обрывком.
+    assert state["segment_count"] == 1
+    segment = manager._session.segments[0] if manager._session else None
+    assert segment is not None
+    assert segment.text == "фрагмент 2.1"
+    manager.discard()
+
+
 def test_create_live_job_builds_done_job(tmp_path: Path) -> None:
     paths = AppPaths(
         root=tmp_path,
@@ -244,6 +296,55 @@ def test_create_live_job_builds_done_job(tmp_path: Path) -> None:
     assert job.source_path is not None
     assert Path(job.source_path).is_file()
     assert not recording.exists()
+
+
+def test_create_live_job_runs_auto_diarization(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    paths = AppPaths(
+        root=tmp_path,
+        data=tmp_path,
+        models=tmp_path / "models",
+        cache=tmp_path / "cache",
+        logs=tmp_path / "logs",
+        results=tmp_path / "results",
+        temp=tmp_path / "temp",
+        bin=tmp_path / "bin",
+        ui=tmp_path / "ui-dist",
+    )
+    paths.ensure()
+    settings = Settings(diarize_enabled=True, summarize_enabled=True)
+
+    def fake_runner(job_id: str, progress: object) -> dict[str, object]:
+        return {"text": "саммари"}
+
+    manager = JobManager(paths, lambda: settings, summary_runner=fake_runner)
+    started: list[tuple[str, bool]] = []
+    monkeypatch.setattr(
+        manager_module.JobManager,
+        "_start_diarization",
+        lambda self, job_id, *, auto=False: started.append((job_id, auto)) or self.get(job_id),
+    )
+
+    recording = tmp_path / "rec.wav"
+    recording.write_bytes(b"")
+    job = manager.create_live_job(
+        recording=recording,
+        filename="Запись с микрофона 2026-12-25 12-00-00.wav",
+        model_id="gigaam-v4-e2e-ctc",
+        duration_s=12.0,
+        elapsed_s=0.4,
+        segments=[
+            {"start_s": 0.0, "end_s": 6.0, "text": "Привет, это", "speaker": None},
+            {"start_s": 6.0, "end_s": 12.0, "text": "тестовая расшифровка.", "speaker": None},
+        ],
+        text="Привет, это тестовая расшифровка.",
+    )
+    # Диаризация включена в настройках — автоконвейер запускает её, как у
+    # обычных задач; саммаризация ждёт её завершения.
+    assert job.stages["diarization"]["status"] == "pending"
+    assert job.stages["summary"]["status"] == "pending"
+    assert job.stages["summary"]["phase"] == "Ожидает диаризации"
+    assert job.pipeline_active is True
+    assert started == [(job.id, True)]
 
 
 def test_live_api_roundtrip(tmp_path: Path, fast_tick: None) -> None:

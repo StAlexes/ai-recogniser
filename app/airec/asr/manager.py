@@ -967,9 +967,9 @@ class JobManager:
         """Создать задачу из live-сессии: распознавание уже готово.
 
         Запись (WAV) кладётся в рабочую папку задачи, как загруженный файл;
-        этап распознавания отмечается готовым, саммаризация — по обычным
-        правилам автоконвейера (настройка «Автоматически запускать
-        суммаризацию»).  Диаризации у live-записи нет.
+        этап распознавания отмечается готовым, диаризация и саммаризация
+        идут по обычным правилам автоконвейера (настройки «Диаризация» и
+        «Автоматически запускать суммаризацию»).
         """
         settings = self._settings()
         job_id = f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}"
@@ -1000,19 +1000,39 @@ class JobManager:
         transcript_path.parent.mkdir(parents=True, exist_ok=True)
         transcript_path.write_text(transcript_text + "\n", encoding="utf-8", newline="\n")
         job.result_file = str(transcript_path)
-        # Этап 1 — готовый простой транскрипт; диаризация live-записи не идёт.
+        # Этап 1 — готовый простой транскрипт; диаризация перепишет в
+        # text_speakers, когда (и если) запустится автоконвейером.
         job.text_plain = transcript_text
         job.text_speakers = ""
         job.summary_text = ""
         self._set_stage(job, "recognition", status=STAGE_DONE, phase="Готово", finished=True)
         job.stages["recognition"]["elapsed_s"] = round(elapsed_s, 3) if elapsed_s > 0 else None
-        self._set_stage(
-            job,
-            "diarization",
-            status=STAGE_SKIPPED,
-            phase="Нет данных о спикерах",
-            progress=0.0,
-        )
+        auto_diarize = False
+        if settings.diarize_enabled and segments:
+            auto_diarize = True
+            self._set_stage(
+                job,
+                "diarization",
+                status=STAGE_PENDING,
+                phase="Ожидает запуска",
+                progress=0.0,
+            )
+        elif not settings.diarize_enabled:
+            self._set_stage(
+                job,
+                "diarization",
+                status=STAGE_SKIPPED,
+                phase="Отключена в настройках",
+                progress=0.0,
+            )
+        else:
+            self._set_stage(
+                job,
+                "diarization",
+                status=STAGE_SKIPPED,
+                phase="Нет сегментов",
+                progress=0.0,
+            )
         has_text = bool(text.strip())
         auto_summary = False
         if settings.summarize_enabled and has_text:
@@ -1033,7 +1053,7 @@ class JobManager:
                     job,
                     "summary",
                     status=STAGE_PENDING,
-                    phase="Ожидает запуска",
+                    phase="Ожидает диаризации" if auto_diarize else "Ожидает запуска",
                     progress=0.0,
                 )
         elif has_text:
@@ -1052,14 +1072,28 @@ class JobManager:
                 phase="Нет текста",
                 progress=0.0,
             )
-        job.pipeline_active = auto_summary
+        job.pipeline_active = auto_diarize or auto_summary
         with self._lock:
             self._jobs[job.id] = job
             try:
                 self._persist(job)
             except OSError:
                 log.exception("cannot persist live job %s", job.id)
-        if auto_summary:
+        if auto_diarize:
+            try:
+                self._start_diarization(job_id, auto=True)
+            except Exception as exc:  # keep transcript; summary can still run
+                log.exception("cannot queue diarization for live job %s", job_id)
+                self.fail_diarization(job_id, f"Диаризация: {exc}")
+                if auto_summary:
+                    try:
+                        self._start_summary(job_id, auto=True)
+                    except Exception:
+                        log.exception("cannot auto-start summary for live job %s", job_id)
+                        self._pipeline_finished(job_id)
+                else:
+                    self._pipeline_finished(job_id)
+        elif auto_summary:
             try:
                 self._start_summary(job_id, auto=True)
             except Exception:

@@ -48,6 +48,10 @@ TAIL_KEEP_SECONDS = 60.0
 ANALYZE_OVERLAP_SECONDS = 0.05
 #: Тишина, досыпаемая при остановке, чтобы VAD закрыл последний отрезок.
 SILENCE_TAIL_SECONDS = 0.6
+#: Отрезок, «закрытый» краем окна анализа (аудио ещё пишется), узнаётся по
+#: тому, что его конец упёрся в конец накопленного аудио; такой откладываем
+#: до следующего тика — иначе хвост фразы навсегда отрезается.
+EDGE_EPSILON_SECONDS = 1e-3
 
 LiveSettingsProvider = Callable[[], Any]
 VadOverridesProvider = Callable[[], tuple[float, int, float, int]]
@@ -200,7 +204,14 @@ class LiveSessionManager:
     def _make_callback(self, session: _Session) -> Callable[[np.ndarray, int], None]:
         def callback(chunk: np.ndarray, _frames: int) -> None:
             with self._lock:
-                active = self._session is session and session.status == "recording"
+                # stop_requested проверяем под тем же замком, что и финальную
+                # досыпку тишины: тогда «живой» звук не может попасть после
+                # тишины и сломать закрытие последнего отрезка.
+                active = (
+                    self._session is session
+                    and session.status == "recording"
+                    and not session.stop_requested
+                )
                 if active and chunk.size:
                     session.chunks.append(np.array(chunk, dtype=np.float32, copy=True))
                     session.length_samples += chunk.size
@@ -330,12 +341,14 @@ class LiveSessionManager:
                 self._wake.clear()
                 with self._lock:
                     active = self._session is session
+                    stop_requested = session.stop_requested
+                    recording = session.status == "recording"
                 if not active:
                     break
-                if session.stop_requested:
+                if stop_requested:
                     self._finalize(session)
                     break
-                if session.status == "recording":
+                if recording:
                     self._process_tail(session)
         except Exception as exc:  # worker boundary: сессия не должна ронять ядро
             log.exception("live session %s failed", session.id)
@@ -357,7 +370,8 @@ class LiveSessionManager:
         self._process_tail(session)
 
     def _process_tail(self, session: _Session) -> None:
-        duration = session.duration_s
+        with self._lock:
+            duration = session.length_samples / SAMPLE_RATE
         if duration <= 0:
             return
         analyze_from = max(0.0, session.next_span_start - ANALYZE_OVERLAP_SECONDS)
@@ -389,6 +403,11 @@ class LiveSessionManager:
             absolute_end = analyze_from + float(span_end)
             if absolute_start < session.next_span_start - 1e-6:
                 continue  # дубль из нахлеста окна
+            if absolute_end >= duration - EDGE_EPSILON_SECONDS:
+                # VAD закрыл отрезок краем окна (речь ещё продолжается):
+                # распознаем позже, когда пауза или финализация закроют его
+                # по-настоящему, иначе хвост фразы навсегда отрезается.
+                continue
             self._recognize_span(session, absolute_start, absolute_end)
 
     def _recognize_span(self, session: _Session, start: float, end: float) -> None:
@@ -426,13 +445,19 @@ class LiveSessionManager:
 
     def _slice(self, session: _Session, start_s: float, end_s: float) -> np.ndarray:
         """Склеить кусок таймлайна [start_s, end_s) из накопленных чанков."""
+        # Снимок под замком: PortAudio-поток аппендит в deque из другого
+        # потока, а итерация по мутирующему deque бросает RuntimeError и
+        # убивала фоновый поток посреди сессии.
+        with self._lock:
+            chunks = list(session.chunks)
+            length = session.length_samples
         start = max(int(start_s * SAMPLE_RATE), 0)
-        end = min(int(end_s * SAMPLE_RATE), session.length_samples)
+        end = min(int(end_s * SAMPLE_RATE), length)
         if end <= start:
             return np.zeros(0, dtype=np.float32)
         parts: list[np.ndarray] = []
-        position = session.length_samples
-        for chunk in reversed(session.chunks):
+        position = length
+        for chunk in reversed(chunks):
             chunk_start = position - chunk.size
             position = chunk_start
             chunk_end = min(chunk.size, end - chunk_start)

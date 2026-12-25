@@ -91,6 +91,8 @@ export interface JobSummary {
   audio_format: string;
   error: string | null;
   paused?: boolean;
+  /** Автоконвейер (диаризация/саммаризация) ещё продолжается. */
+  pipeline_active?: boolean;
   stages: JobStages;
   /** Переопределение группы гиперпараметров диаризации ("" = глобальный). */
   diarize_profile?: string;

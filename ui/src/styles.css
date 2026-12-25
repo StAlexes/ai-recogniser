@@ -3046,3 +3046,52 @@ textarea {
   white-space: pre-wrap;
   color: var(--colorNeutralForeground1, #242424);
 }
+
+/* Карточка задачи последней live-сессии */
+.live-job-card {
+  margin-top: 12px;
+  border: 1px solid var(--colorNeutralStroke1, #d1d1d1);
+  border-radius: 8px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.live-job-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.live-job-caption {
+  font-size: 12px;
+  color: var(--colorNeutralForeground2, #424242);
+  flex: none;
+}
+
+.live-job-title {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+  flex: 1;
+}
+
+.live-job-title:hover .file-name {
+  text-decoration: underline;
+}
+
+.live-job-preview {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--colorNeutralForeground2, #424242);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
