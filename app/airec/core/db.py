@@ -12,6 +12,7 @@ import json
 import logging
 import sqlite3
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -131,11 +132,29 @@ class Database:
         self._path = path
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
-        self._conn = self._connect()
-        self._init_schema()
-        # Словарь терминов живёт в той же базе; таблицы создаются
-        # идемпотентно при первом открытии.
-        self._glossary = GlossaryStore(self._conn, self._lock)
+        self._conn = self._open_with_retry()
+
+    def _open_with_retry(self) -> sqlite3.Connection:
+        """Открыть базу, выждав кратковременную блокировку чужого процесса.
+
+        Второе ядро на той же папке данных (перезапуск оболочки, dev-запуск)
+        может держать файл — без повтора старт падал «database is locked».
+        """
+        for attempt in range(3):
+            conn = self._connect()
+            try:
+                self._init_schema(conn)
+                # Словарь терминов живёт в той же базе; таблицы создаются
+                # идемпотентно при первом открытии.
+                self._glossary = GlossaryStore(conn, self._lock)
+            except sqlite3.OperationalError as exc:
+                conn.close()
+                if attempt == 2 or "locked" not in str(exc).lower():
+                    raise
+                time.sleep(2.0 * (attempt + 1))
+            else:
+                return conn
+        raise RuntimeError("unreachable")  # pragma: no cover
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self._path), isolation_level=None, check_same_thread=False)
@@ -146,28 +165,28 @@ class Database:
         conn.execute("PRAGMA busy_timeout=5000")
         return conn
 
-    def _init_schema(self) -> None:
+    def _init_schema(self, conn: sqlite3.Connection) -> None:
         with self._lock:
-            self._conn.execute(CREATE_META_TABLE)
-            self._conn.execute(CREATE_JOBS_TABLE)
-            self._migrate_jobs_table()
+            conn.execute(CREATE_META_TABLE)
+            conn.execute(CREATE_JOBS_TABLE)
+            self._migrate_jobs_table(conn)
             # Record schema version so migrations can be added later.
-            self._conn.execute(
+            conn.execute(
                 "INSERT INTO meta(key, value) VALUES ('schema_version', ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (str(SCHEMA_VERSION),),
             )
             log.info("SQLite job store initialised at %s (schema v%s)", self._path, SCHEMA_VERSION)
 
-    def _migrate_jobs_table(self) -> None:
+    def _migrate_jobs_table(self, conn: sqlite3.Connection) -> None:
         """Add columns introduced after the table was first created."""
         existing = {
-            row["name"] for row in self._conn.execute("PRAGMA table_info(jobs)")
+            row["name"] for row in conn.execute("PRAGMA table_info(jobs)")
         }
         for column, definition in JOB_COLUMN_MIGRATIONS.items():
             if column in existing:
                 continue
-            self._conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} {definition}")
+            conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} {definition}")
             log.info("migrated jobs table: added column %s", column)
 
     def close(self) -> None:
