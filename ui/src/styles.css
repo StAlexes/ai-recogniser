@@ -911,10 +911,12 @@ textarea {
 .job-page {
   display: flex;
   flex-direction: column;
-  /* Точная высота окна минус паддинги main-inner: страница никогда не выше
-     вьюпорта, прокрутка остаётся только внутри панели результата. */
-  height: calc(100dvh - var(--page-pad-top) - var(--page-pad-bottom));
-  min-height: 0;
+  /* Высота окна минус паддинги main-inner. min-height, а не height: если
+     содержимое (тулбар + минимальная панель результата) не влезает, страница
+     растёт и окно прокручивается, но нижний паддинг main-inner остаётся —
+     карточка не прилипает к границе окна. При обычных размерах страница
+     ровно во вьюпорт, прокрутка остаётся внутри панели результата. */
+  min-height: calc(100dvh - var(--page-pad-top) - var(--page-pad-bottom));
 }
 
 .job-toolbar {
@@ -999,8 +1001,10 @@ textarea {
   flex: 1;
   flex-direction: column;
   /* В пределах страницы: панель занимает остаток высоты, а не растягивает
-     окно — исчезает двойная прокрутка (окно + текст саммари). */
-  min-height: 320px;
+     окно — исчезает двойная прокрутка (окно + текст саммари).  Пол ниже
+     тулбара съедает ~40px, поэтому пол занижен: при высоте окна от ~730px
+     страница всё ещё умещается целиком (см. .job-page min-height). */
+  min-height: 260px;
   max-height: 100%;
 }
 
@@ -1008,8 +1012,13 @@ textarea {
   display: flex;
   flex: 1;
   align-items: stretch;
-  width: calc(100% - 32px);
   min-height: 0;
+}
+
+/* Fluent перебивает margin атомарным классом (margin: 0 идёт после бандла),
+   поэтому отступы — через специфичность (0,2,0). Ширина не задаётся:
+   flex-stretch учитывает margin и растягивает блок до соседних отступов. */
+.transcript-panel .job-transcript {
   margin: 14px 16px 16px;
 }
 
@@ -2562,7 +2571,11 @@ textarea {
 
 @media (max-width: 1100px) {
   .main-inner {
-    padding: 30px 28px 38px;
+    /* Вары вместо литералов: .job-page вычитает те же паддинги из высоты
+       окна, литералы расходились с calc и клинили страницу. */
+    --page-pad-top: 30px;
+    --page-pad-bottom: 38px;
+    padding: var(--page-pad-top) 28px var(--page-pad-bottom);
   }
 }
 
@@ -2584,7 +2597,10 @@ textarea {
   }
 
   .main-inner {
-    padding: 24px 22px 32px;
+    /* Вары вместо литералов — см. комментарий в max-width: 1100px. */
+    --page-pad-top: 24px;
+    --page-pad-bottom: 32px;
+    padding: var(--page-pad-top) 22px var(--page-pad-bottom);
   }
 
   .page-title {
@@ -2654,8 +2670,11 @@ textarea {
 }
 
 @media (max-height: 700px) {
+  /* Переменная на .main-inner, а не литеральный padding: .job-page вычитает
+     те же паддинги из высоты окна (наследует переменную отсюда) — литералы
+     расходились с calc и клинили страницу. */
   .main-inner {
-    padding-top: 24px;
+    --page-pad-top: 24px;
   }
 
   .dropzone {
@@ -2671,9 +2690,11 @@ textarea {
     padding-bottom: 12px;
   }
 
-  /* Низкое окно: панели задачи не должны выталкивать страницу за экран */
+  /* Низкое окно: панели задачи не должны выталкивать страницу за экран.
+     При минимуме окна (640px) тулбар с плеером занимает ~384px, на страницу
+     остаётся 640 - 24 - 48 - 384 = 184px — пол должен быть не больше. */
   .job-transcript-panel {
-    min-height: 240px;
+    min-height: 180px;
   }
 
   .prompt-editor-textarea textarea {
