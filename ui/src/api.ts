@@ -585,6 +585,10 @@ export interface LiveState {
   elapsed_s: number | null;
   /** Время вычислений (VAD + распознавание) — для честного RTF задачи. */
   compute_seconds: number | null;
+  /** Индикатор входа 0..1 (RMS с затуханием, обновляется ядром). */
+  level: number;
+  /** Программное усиление микрофона 0..2 (1 = 100%). */
+  gain: number;
   text: string;
   segment_count: number;
   model: string | null;
@@ -622,6 +626,13 @@ export function stopLive(): Promise<LiveState & { job_id: string | null }> {
 
 export function discardLive(): Promise<LiveState> {
   return request<LiveState>('/api/v1/live/discard', { method: 'POST' });
+}
+
+export function setLiveGain(gain: number): Promise<LiveState> {
+  return request<LiveState>('/api/v1/live/gain', {
+    method: 'POST',
+    body: { gain },
+  });
 }
 
 export type StageAction = 'start' | 'stop' | 'restart';

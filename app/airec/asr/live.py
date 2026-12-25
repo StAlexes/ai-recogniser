@@ -16,6 +16,7 @@ VAD-адаптер (та же модель, что и в очереди зада
 from __future__ import annotations
 
 import logging
+import subprocess
 import threading
 import time
 import uuid
@@ -52,6 +53,18 @@ SILENCE_TAIL_SECONDS = 0.6
 #: тому, что его конец упёрся в конец накопленного аудио; такой откладываем
 #: до следующего тика — иначе хвост фразы навсегда отрезается.
 EDGE_EPSILON_SECONDS = 1e-3
+#: Программное усиление микрофона по умолчанию (0..MAX_GAIN).
+DEFAULT_GAIN = 1.0
+#: Максимальное программное усиление (200%).
+MAX_GAIN = 2.0
+#: Множитель RMS → индикатор уровня (речь с обычного микрофона ~0.02–0.25 RMS).
+LEVEL_SCALE = 4.0
+#: Затухание пикового индикатора за один колбэк захвата (~32 мс).
+LEVEL_DECAY = 0.85
+#: Битрейт MP3-записи сессии (16 кГц моно; WAV того же часа — ~115 МБ).
+RECORDING_BITRATE = "64k"
+#: Windows: не мигать консольным окном при вызове ffmpeg.
+CREATE_NO_WINDOW = 0x08000000
 
 LiveSettingsProvider = Callable[[], Any]
 VadOverridesProvider = Callable[[], tuple[float, int, float, int]]
@@ -78,6 +91,10 @@ class _Session:
     max_segment_s: float
     started_at: str
     status: str = "recording"
+    #: Программное усиление входа (0..MAX_GAIN), применяется к записи и уровню.
+    gain: float = DEFAULT_GAIN
+    #: Пиковый индикатор входа 0..1 (RMS с затуханием, обновляется колбэком).
+    level: float = 0.0
     chunks: deque[np.ndarray] = field(default_factory=deque)
     length_samples: int = 0
     #: Реально захваченное аудио (без тишины финализации) в отсчётах.
@@ -118,12 +135,14 @@ class LiveSessionManager:
         *,
         temp_dir: Path,
         models_dir: Path | None = None,
+        ffmpeg_resolver: Callable[[], Path | None] | None = None,
         stream_factory: Callable[[Callable[[np.ndarray, int], None]], Any] | None = None,
     ) -> None:
         self._settings_provider = settings_provider
         self._vad_overrides = vad_overrides
         self._temp_dir = temp_dir
         self._models_dir = models_dir
+        self._ffmpeg_resolver = ffmpeg_resolver or (lambda: None)
         self._stream_factory = stream_factory or self._open_stream
         self._lock = threading.Lock()
         self._start_lock = threading.Lock()
@@ -131,6 +150,7 @@ class LiveSessionManager:
         self._worker: threading.Thread | None = None
         self._wake = threading.Event()
         self._last_job_id: str | None = None
+        self._gain = DEFAULT_GAIN
 
     # ------------------------------------------------------------------ #
     # Управление сессией
@@ -163,6 +183,7 @@ class LiveSessionManager:
                 speech_pad_ms=speech_pad_ms,
                 max_segment_s=DEFAULT_MAX_SEGMENT_S,
                 started_at=datetime.now(UTC).isoformat(),
+                gain=self._gain,
             )
             stream = self._stream_factory(self._make_callback(session))
             with self._lock:
@@ -204,20 +225,45 @@ class LiveSessionManager:
     def _make_callback(self, session: _Session) -> Callable[[np.ndarray, int], None]:
         def callback(chunk: np.ndarray, _frames: int) -> None:
             with self._lock:
+                if self._session is not session:
+                    return
+                # Индикатор уровня живёт и на паузе — им удобно проверить
+                # микрофон перед продолжением записи.
+                if chunk.size:
+                    gained = chunk * session.gain
+                    rms = float(np.sqrt(np.mean(np.square(gained, dtype=np.float64))))
+                    session.level = max(
+                        min(rms * LEVEL_SCALE, 1.0), session.level * LEVEL_DECAY
+                    )
                 # stop_requested проверяем под тем же замком, что и финальную
                 # досыпку тишины: тогда «живой» звук не может попасть после
                 # тишины и сломать закрытие последнего отрезка.
                 active = (
-                    self._session is session
-                    and session.status == "recording"
+                    session.status == "recording"
                     and not session.stop_requested
                 )
                 if active and chunk.size:
-                    session.chunks.append(np.array(chunk, dtype=np.float32, copy=True))
+                    session.chunks.append(
+                        np.array(gained, dtype=np.float32, copy=True)
+                    )
                     session.length_samples += chunk.size
                     session.real_samples += chunk.size
 
         return callback
+
+    def set_gain(self, gain: float) -> dict[str, Any]:
+        """Программное усиление микрофона (0..MAX_GAIN), живёт между сессиями."""
+        try:
+            value = float(gain)
+        except (TypeError, ValueError) as exc:
+            raise LiveError(f"Некорректное усиление: {gain!r}") from exc
+        if not 0.0 <= value <= MAX_GAIN:
+            raise LiveError(f"Усиление должно быть от 0 до {MAX_GAIN}.")
+        with self._lock:
+            self._gain = value
+            if self._session is not None:
+                self._session.gain = value
+        return self.state()
 
     def pause(self) -> dict[str, Any]:
         with self._lock:
@@ -287,6 +333,8 @@ class LiveSessionManager:
             "started_at": None,
             "elapsed_s": None,
             "compute_seconds": None,
+            "level": 0.0,
+            "gain": self._gain,
             "text": "",
             "segment_count": 0,
             "model": None,
@@ -301,6 +349,8 @@ class LiveSessionManager:
             "started_at": session.started_at,
             "elapsed_s": round(session.duration_s, 3),
             "compute_seconds": round(session.compute_seconds, 3),
+            "level": round(session.level, 3),
+            "gain": session.gain,
             "text": session.text,
             "segment_count": len(session.segments),
             "model": session.model_id,
@@ -472,12 +522,28 @@ class LiveSessionManager:
         return np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
 
     def _write_recording(self, session: _Session) -> Path:
-        """Собрать WAV-запись сессии (PCM16, 16 кГц, моно)."""
+        """Собрать запись сессии: MP3 16 кГц моно (WAV — если ffmpeg недоступен).
+
+        PCM отдаётся ffmpeg через pipe, промежуточный WAV на диск не пишется:
+        час WAV весит ~115 МБ, MP3 64k — ~29 МБ.
+        """
+        with self._lock:
+            chunks = list(session.chunks)
         if session.real_samples <= 0:
             raise LiveError("Сессия не содержит аудио.")
-        audio = np.concatenate(list(session.chunks))
+        audio = np.concatenate(chunks)
         pcm = (np.clip(audio, -1.0, 1.0) * 32767.0).astype("<i2")
         self._temp_dir.mkdir(parents=True, exist_ok=True)
+        ffmpeg = self._ffmpeg_resolver()
+        if ffmpeg is not None:
+            path = self._temp_dir / f"live-{session.id}.mp3"
+            try:
+                self._encode_mp3(ffmpeg, pcm, path)
+                return path
+            except Exception:
+                log.exception(
+                    "live mp3 encode failed for %s; falling back to wav", session.id
+                )
         path = self._temp_dir / f"live-{session.id}.wav"
         with wave.open(str(path), "wb") as wav:
             wav.setnchannels(1)
@@ -485,3 +551,35 @@ class LiveSessionManager:
             wav.setframerate(SAMPLE_RATE)
             wav.writeframes(pcm.tobytes())
         return path
+
+    @staticmethod
+    def _encode_mp3(ffmpeg: Path, pcm: np.ndarray, destination: Path) -> None:
+        command = [
+            str(ffmpeg),
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "s16le",
+            "-ar",
+            str(SAMPLE_RATE),
+            "-ac",
+            "1",
+            "-i",
+            "pipe:0",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            RECORDING_BITRATE,
+            str(destination),
+        ]
+        subprocess.run(
+            command,
+            input=pcm.tobytes(),
+            capture_output=True,
+            timeout=300,
+            check=True,
+            creationflags=CREATE_NO_WINDOW,
+        )

@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from airec.api.app import create_app
+from airec.asr import ffmpeg_runtime
 from airec.asr import live as live_module
 from airec.asr import manager as manager_module
 from airec.asr.live import LiveError, LiveSessionManager
@@ -121,7 +122,10 @@ def edge_tick(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def make_manager(tmp_path: Path) -> tuple[LiveSessionManager, dict[str, Callable[[np.ndarray, int], None]]]:
+def make_manager(
+    tmp_path: Path,
+    ffmpeg_resolver: Callable[[], Path | None] | None = None,
+) -> tuple[LiveSessionManager, dict[str, Callable[[np.ndarray, int], None]]]:
     callbacks: dict[str, Callable[[np.ndarray, int], None]] = {}
 
     def stream_factory(callback: Callable[[np.ndarray, int], None]) -> FakeStream:
@@ -132,6 +136,7 @@ def make_manager(tmp_path: Path) -> tuple[LiveSessionManager, dict[str, Callable
         lambda: Settings(),
         lambda: (0.5, 100, 300.0, 100.0),
         temp_dir=tmp_path / "temp" / "live",
+        ffmpeg_resolver=ffmpeg_resolver,
         stream_factory=stream_factory,
     )
     return manager, callbacks
@@ -248,6 +253,48 @@ def test_edge_closed_span_is_deferred_until_silence(tmp_path: Path, edge_tick: N
     assert segment is not None
     assert segment.text == "фрагмент 2.1"
     manager.discard()
+
+
+def test_gain_and_level_flow(tmp_path: Path, fast_tick: None) -> None:
+    manager, callbacks = make_manager(tmp_path)
+    state = manager.start()
+    assert state["gain"] == 1.0
+    feed(callbacks["mic"], speech(1.0))
+    # Речь 0.5 амплитуды — индикатор у верхней границы шкалы.
+    assert manager.state()["level"] > 0.5
+    state = manager.set_gain(0.5)
+    assert state["gain"] == 0.5
+    feed(callbacks["mic"], silence(1.0), parts=20)
+    # Тишина после затухания уводит индикатор к нулю.
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        if manager.state()["level"] < 0.05:
+            break
+        time.sleep(0.02)
+    assert manager.state()["level"] < 0.05
+    feed(callbacks["mic"], speech(1.0))
+    # При усилении 0.5 та же речь даёт вдвое меньший уровень.
+    level = manager.state()["level"]
+    assert 0.3 < level < 0.9
+    with pytest.raises(LiveError):
+        manager.set_gain(3.0)
+    manager.discard()
+
+
+def test_recording_encoded_to_mp3(tmp_path: Path, fast_tick: None) -> None:
+    ffmpeg = ffmpeg_runtime.find_ffmpeg()
+    if ffmpeg is None:
+        pytest.skip("ffmpeg недоступен в окружении тестов")
+    manager, callbacks = make_manager(tmp_path, ffmpeg_resolver=lambda: ffmpeg)
+    manager.start()
+    feed(callbacks["mic"], speech(2.0))
+    feed(callbacks["mic"], silence(1.0))
+    wait_segments(manager, 1)
+    _state, recording, segments = manager.stop()
+    assert recording is not None and recording.suffix == ".mp3"
+    data = recording.read_bytes()
+    assert data[:3] == b"ID3" or data[0] == 0xFF  # заголовок MPEG-аудио
+    assert len(segments) == 1
 
 
 def test_create_live_job_builds_done_job(tmp_path: Path) -> None:
@@ -392,4 +439,10 @@ def test_live_api_roundtrip(tmp_path: Path, fast_tick: None) -> None:
         # Сессия остановлена — новый запуск снова доступен.
         assert client.post("/api/v1/live/pause", headers=headers).status_code == 409
         assert client.post("/api/v1/live/start", headers=headers).json()["status"] == "recording"
+        state = client.post("/api/v1/live/gain", headers=headers, json={"gain": 1.5}).json()
+        assert state["gain"] == 1.5
+        assert client.get("/api/v1/live/current", headers=headers).json()["gain"] == 1.5
+        assert client.post(
+            "/api/v1/live/gain", headers=headers, json={"gain": 5.0}
+        ).status_code == 409
         assert client.post("/api/v1/live/discard", headers=headers).json()["status"] == "idle"

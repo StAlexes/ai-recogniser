@@ -3095,3 +3095,60 @@ textarea {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+/* Индикатор уровня и регулятор громкости микрофона */
+.live-meter-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--colorNeutralStroke2, #e0e0e0);
+}
+
+.live-meter {
+  flex: 1;
+  min-width: 80px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--colorNeutralStroke2, #e0e0e0);
+  overflow: hidden;
+}
+
+.live-meter-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 4px;
+  background: var(--colorPaletteGreenForeground1, #0e700e);
+  transition: width 120ms linear;
+}
+
+.live-meter-fill.clipping {
+  background: var(--colorPaletteRedForeground1, #b10e1c);
+}
+
+.live-gain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.live-gain-label {
+  font-size: 12px;
+  color: var(--colorNeutralForeground2, #424242);
+  white-space: nowrap;
+}
+
+.live-gain-slider {
+  width: 140px;
+  min-width: 100px;
+}
+
+.live-gain-value {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--colorNeutralForeground2, #424242);
+  min-width: 38px;
+  text-align: right;
+}

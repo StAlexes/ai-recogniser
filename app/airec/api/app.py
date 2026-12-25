@@ -20,6 +20,7 @@ from airec.api import live as live_api
 from airec.api import llm as llm_api
 from airec.api import models as models_api
 from airec.api import settings as settings_api
+from airec.asr import ffmpeg_runtime
 from airec.asr.live import LiveSessionManager
 from airec.asr.manager import JobManager
 from airec.core.config import Settings
@@ -101,6 +102,7 @@ def create_app(
         lambda: app.state.jobs.vad_overrides(),
         temp_dir=paths.temp / "live",
         models_dir=paths.models,
+        ffmpeg_resolver=lambda: ffmpeg_runtime.find_ffmpeg(paths),
     )
 
     app.add_middleware(TokenAuthMiddleware, token=token, enabled=auth_enabled)

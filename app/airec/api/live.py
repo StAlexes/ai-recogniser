@@ -2,8 +2,10 @@
 
 Одна активная сессия на ядро: старт, пауза/продолжение, остановка. Остановка
 финализирует сессию (VAD закрывает последний отрезок, хвост распознаётся) и
-создаёт обычную задачу в очереди — с готовым транскриптом, записью (WAV) и
-саммаризацией по обычным правилам автоконвейера.
+создаёт обычную задачу в очереди — с готовым транскриптом, сжатой MP3-записью
+и диаризацией/саммаризацией по обычным правилам автоконвейера. Состояние
+сессии включает индикатор входа (``level``) и программное усиление
+(``gain``, POST /gain).
 """
 
 from __future__ import annotations
@@ -59,6 +61,15 @@ def resume(request: Request) -> dict[str, Any]:
         raise _conflict(exc) from exc
 
 
+@router.post("/gain")
+def gain(request: Request, payload: dict[str, Any]) -> dict[str, Any]:
+    """Программное усиление микрофона (0..2), действует и на уровень."""
+    try:
+        return _manager(request).set_gain(payload.get("gain"))
+    except LiveError as exc:
+        raise _conflict(exc) from exc
+
+
 @router.post("/stop")
 def stop(request: Request) -> dict[str, Any]:
     """Остановить сессию и создать задачу в очереди с её результатом."""
@@ -72,9 +83,10 @@ def stop(request: Request) -> dict[str, Any]:
         settings = request.app.state.settings
         duration = float(state.get("elapsed_s") or 0.0)
         compute = float(state.get("compute_seconds") or 0.0)
+        suffix = recording.suffix.lower() if recording is not None else ".wav"
         job = request.app.state.jobs.create_live_job(
             recording=recording,
-            filename=f"Запись с микрофона {datetime.now():%Y-%m-%d %H-%M-%S}.wav",
+            filename=f"Запись с микрофона {datetime.now():%Y-%m-%d %H-%M-%S}{suffix}",
             model_id=str(state.get("model") or settings.asr_model),
             duration_s=duration,
             elapsed_s=compute,

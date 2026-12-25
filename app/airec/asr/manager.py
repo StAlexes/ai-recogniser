@@ -987,7 +987,7 @@ class JobManager:
             phase="Готово",
             progress=1.0,
             size_bytes=source.stat().st_size if source else 0,
-            audio_format="wav" if source else "",
+            audio_format=source.suffix.lstrip(".").lower() if source else "",
             duration_s=round(duration_s, 3) if duration_s > 0 else None,
             elapsed_s=round(elapsed_s, 3) if elapsed_s > 0 else None,
             rtf=round(duration_s / elapsed_s, 2) if elapsed_s > 0 and duration_s > 0 else None,

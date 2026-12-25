@@ -4,6 +4,7 @@ import {
   Button,
   MessageBar,
   MessageBarBody,
+  Slider,
   Spinner,
 } from '@fluentui/react-components';
 import {
@@ -23,6 +24,7 @@ import {
   getLiveState,
   pauseLive,
   resumeLive,
+  setLiveGain,
   startLive,
   stopLive,
 } from '../api';
@@ -68,6 +70,9 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue }: LivePageProps)
   const [savedJobId, setSavedJobId] = useState<string | null>(null);
   const [savedJob, setSavedJob] = useState<JobDetail | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [gain, setGain] = useState(1);
+  const gainDirty = useRef(false);
+  const gainTimer = useRef<number | undefined>(undefined);
   const textRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -80,8 +85,14 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue }: LivePageProps)
             return;
           }
           setState(fresh);
-          // Пока сессия активна — секунда за секундой; в простое реже.
-          timer = window.setTimeout(tick, fresh.status === 'idle' ? 4000 : 1000);
+          if (!gainDirty.current) {
+            setGain(fresh.gain);
+          }
+          // Запись — 4 Гц, чтобы индикатор уровня был живым; остальное реже.
+          timer = window.setTimeout(
+            tick,
+            fresh.status === 'recording' ? 250 : fresh.status === 'paused' ? 1000 : 4000,
+          );
         })
         .catch((error) => {
           if (cancelled) {
@@ -102,6 +113,24 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue }: LivePageProps)
       }
     };
   }, [onAuthError]);
+
+  const handleGainChange = useCallback((_event: unknown, data: { value: number }) => {
+    setGain(data.value);
+    gainDirty.current = true;
+    if (gainTimer.current !== undefined) {
+      window.clearTimeout(gainTimer.current);
+    }
+    gainTimer.current = window.setTimeout(() => {
+      setLiveGain(data.value)
+        .then(() => {
+          gainDirty.current = false;
+        })
+        .catch(() => {
+          // Усиление не применилось — следующий тик вернёт серверное значение.
+          gainDirty.current = false;
+        });
+    }, 200);
+  }, []);
 
   // Карточка последней задачи живёт до следующей сессии: поллинг нужен, пока
   // автоконвейер (диаризация/саммаризация) продолжает работать в фоне.
@@ -290,6 +319,27 @@ export function LivePage({ onAuthError, onOpenJob, onOpenQueue }: LivePageProps)
             {declineSegments(state?.segment_count ?? 0)}
           </span>
           {active ? <RecordRegular className="live-record-icon" /> : null}
+        </div>
+        <div className="live-meter-row">
+          <span className="live-meter" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((state?.level ?? 0) * 100)} aria-label="Уровень микрофона">
+            <span
+              className={state && state.level > 0.95 ? 'live-meter-fill clipping' : 'live-meter-fill'}
+              style={{ width: `${Math.round(Math.min(Math.max(state?.level ?? 0, 0), 1) * 100)}%` }}
+            />
+          </span>
+          <div className="live-gain">
+            <span className="live-gain-label">Громкость</span>
+            <Slider
+              className="live-gain-slider"
+              min={0}
+              max={2}
+              step={0.05}
+              value={gain}
+              onChange={handleGainChange}
+              aria-label="Громкость микрофона"
+            />
+            <span className="live-gain-value">{Math.round(gain * 100)}%</span>
+          </div>
         </div>
         <div className="live-text" ref={textRef}>
           {state?.text ? state.text : active ? 'Говорите — текст появится здесь…' : 'Нажмите «Начать запись», чтобы распознавать речь с микрофона в реальном времени.'}
