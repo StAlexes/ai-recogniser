@@ -16,6 +16,7 @@ VAD-адаптер (та же модель, что и в очереди зада
 from __future__ import annotations
 
 import logging
+import math
 import subprocess
 import threading
 import time
@@ -57,8 +58,10 @@ EDGE_EPSILON_SECONDS = 1e-3
 DEFAULT_GAIN = 1.0
 #: Максимальное программное усиление (200%).
 MAX_GAIN = 2.0
-#: Множитель RMS → индикатор уровня (речь с обычного микрофона ~0.02–0.25 RMS).
-LEVEL_SCALE = 4.0
+#: Нижняя граница индикатора уровня, dBFS: всё тише — ноль на шкале.
+LEVEL_FLOOR_DB = -60.0
+#: Ширина шкалы уровня, dBFS: 0 dBFS (предел по громкости) = 100%.
+LEVEL_RANGE_DB = 60.0
 #: Затухание пикового индикатора за один колбэк захвата (~32 мс).
 LEVEL_DECAY = 0.85
 #: Битрейт MP3-записи сессии (16 кГц моно; WAV того же часа — ~115 МБ).
@@ -68,6 +71,18 @@ CREATE_NO_WINDOW = 0x08000000
 
 LiveSettingsProvider = Callable[[], Any]
 VadOverridesProvider = Callable[[], tuple[float, int, float, int]]
+
+
+def rms_to_level(rms: float) -> float:
+    """RMS → 0..1 по логарифмической шкале (dBFS), как в аудиоредакторах.
+
+    Линейная шкала съедала низ: обычная речь с микрофона — это −30…−12 dBFS,
+    что на линейной шкале выглядело «тихо» даже при хорошей громкости записи.
+    """
+    if rms <= 1e-6:  # тише −120 dBFS — ноль; заодно защита от log10(0)
+        return 0.0
+    db = 20.0 * math.log10(rms)
+    return min(max((db - LEVEL_FLOOR_DB) / LEVEL_RANGE_DB, 0.0), 1.0)
 
 
 class LiveError(RuntimeError):
@@ -233,7 +248,7 @@ class LiveSessionManager:
                     gained = chunk * session.gain
                     rms = float(np.sqrt(np.mean(np.square(gained, dtype=np.float64))))
                     session.level = max(
-                        min(rms * LEVEL_SCALE, 1.0), session.level * LEVEL_DECAY
+                        rms_to_level(rms), session.level * LEVEL_DECAY
                     )
                 # stop_requested проверяем под тем же замком, что и финальную
                 # досыпку тишины: тогда «живой» звук не может попасть после

@@ -13,7 +13,7 @@ from airec.api.app import create_app
 from airec.asr import ffmpeg_runtime
 from airec.asr import live as live_module
 from airec.asr import manager as manager_module
-from airec.asr.live import LiveError, LiveSessionManager
+from airec.asr.live import LiveError, LiveSessionManager, rms_to_level
 from airec.asr.manager import JobManager
 from airec.core.config import Settings
 from airec.core.paths import AppPaths
@@ -255,12 +255,24 @@ def test_edge_closed_span_is_deferred_until_silence(tmp_path: Path, edge_tick: N
     manager.discard()
 
 
+def test_rms_to_level_log_scale() -> None:
+    """Шкала уровня логарифмическая: −30 dBFS (обычная речь) = 50%."""
+    assert rms_to_level(0.0) == 0.0
+    assert rms_to_level(1e-7) == 0.0
+    # −60 dBFS → 0%, −30 dBFS → 50%, −12 dBFS → 80%, 0 dBFS и выше → 100%.
+    assert rms_to_level(10 ** (-60 / 20)) == pytest.approx(0.0, abs=1e-3)
+    assert rms_to_level(10 ** (-30 / 20)) == pytest.approx(0.5, abs=1e-3)
+    assert rms_to_level(10 ** (-12 / 20)) == pytest.approx(0.8, abs=1e-3)
+    assert rms_to_level(1.0) == pytest.approx(1.0)
+    assert rms_to_level(1.5) == pytest.approx(1.0)
+
+
 def test_gain_and_level_flow(tmp_path: Path, fast_tick: None) -> None:
     manager, callbacks = make_manager(tmp_path)
     state = manager.start()
     assert state["gain"] == 1.0
     feed(callbacks["mic"], speech(1.0))
-    # Речь 0.5 амплитуды — индикатор у верхней границы шкалы.
+    # Речь 0.5 амплитуды (−9 dBFS) — индикатор близко к верхней границе.
     assert manager.state()["level"] > 0.5
     state = manager.set_gain(0.5)
     assert state["gain"] == 0.5
