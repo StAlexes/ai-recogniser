@@ -616,10 +616,12 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
 
   // Аудио для прослушивания: Blob с токеном в заголовке → objectURL.
   // Сервер отдаёт компактный MP3 (конвертирует при необходимости), поэтому
-  // плеер работает для любого исходного формата.  При выходе из режима или
-  // смены задачи ссылка освобождается.
+  // плеер работает для любого исходного формата.  Грузится для готовой
+  // задачи (полоса плеера над карточками этапов) и в режиме проверки.
+  // При выходе из режима или смены задачи ссылка освобождается.
+  const jobDone = job?.status === 'done';
   useEffect(() => {
-    if (!reviewMode || jobId === '') {
+    if ((!reviewMode && !jobDone) || jobId === '') {
       setAudioUrl(null);
       return;
     }
@@ -653,7 +655,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [reviewMode, jobId, onAuthError]);
+  }, [reviewMode, jobDone, jobId, onAuthError]);
 
   // Список спикеров для панели имён: эффективные метки (с учётом правок),
   // для каждого — позиции его отрывков по времени; ▶ в панели играет все
@@ -1430,6 +1432,63 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
           .filter((item): item is string => item !== null)
           .join(' · ');
 
+  // Панель плеера — одна и та же в двух местах: полоса над карточками этапов
+  // (готовая задача) и режим проверки спикеров.  Одновременно смонтирован
+  // только один экземпляр: тулбар в режиме проверки скрыт, поэтому ref на
+  // <audio> всегда указывает на работающий элемент.
+  const playerPanel =
+    audioUrl !== null ? (
+      <div className="review-player">
+        <button
+          type="button"
+          className="review-play review-play-main"
+          aria-label={playerPlaying ? 'Пауза' : 'Воспроизвести запись'}
+          onClick={togglePlayAll}
+        >
+          {playerPlaying ? <PauseRegular /> : <PlayRegular />}
+        </button>
+        <span className="review-clock">
+          {formatClock(playerCurrent)}
+          {' / '}
+          {playerDuration > 0 ? formatClock(playerDuration) : '—:—'}
+        </span>
+        <Slider
+          className="review-seek"
+          min={0}
+          max={playerDuration > 0 ? playerDuration : 1}
+          step={0.1}
+          value={Math.min(playerCurrent, playerDuration > 0 ? playerDuration : 1)}
+          disabled={playerDuration === 0}
+          onChange={(_event, data) => {
+            seekPlayer(data.value);
+          }}
+          aria-label="Позиция воспроизведения"
+        />
+        {/* Скрытый движок воспроизведения: управляется панелью выше. */}
+        <audio
+          ref={audioRef}
+          className="review-audio"
+          preload="metadata"
+          src={audioUrl}
+          onTimeUpdate={handleAudioTimeUpdate}
+          onLoadedMetadata={() => {
+            const engine = audioRef.current;
+            if (engine !== null && Number.isFinite(engine.duration)) {
+              setPlayerDuration(engine.duration);
+            }
+          }}
+          onPlay={() => {
+            setPlayerPlaying(true);
+          }}
+          onPause={handleAudioPause}
+          onError={() => {
+            // Формат не проигрался (запасной путь без конвертации).
+            setAudioUrl(null);
+          }}
+        />
+      </div>
+    ) : null;
+
   return (
     <div className="job-page">
       <PageHeader
@@ -1652,7 +1711,15 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
         </div>
 
         {job !== null && !reviewMode ? (
-          <div className="job-stage-controls" aria-label="Управление этапами">
+          <>
+            {job.status === 'done' ? (
+              <div className="job-stage-player">
+                {playerPanel ?? (
+                  <p className="review-hint">Прослушивание недоступно.</p>
+                )}
+              </div>
+            ) : null}
+            <div className="job-stage-controls" aria-label="Управление этапами">
             <StageControl
               name="recognition"
               stage={job.stages.recognition}
@@ -1685,7 +1752,8 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
                 void handleStageAction('summary', action);
               }}
             />
-          </div>
+            </div>
+          </>
         ) : null}
 
         {job !== null && effectiveProfile === '' ? (
@@ -1776,57 +1844,7 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
             </div>
           ) : reviewMode && view === 'diarization' ? (
             <div className="review-pane">
-              {audioUrl !== null ? (
-                <div className="review-player">
-                  <button
-                    type="button"
-                    className="review-play review-play-main"
-                    aria-label={playerPlaying ? 'Пауза' : 'Воспроизвести запись'}
-                    onClick={togglePlayAll}
-                  >
-                    {playerPlaying ? <PauseRegular /> : <PlayRegular />}
-                  </button>
-                  <span className="review-clock">
-                    {formatClock(playerCurrent)}
-                    {' / '}
-                    {playerDuration > 0 ? formatClock(playerDuration) : '—:—'}
-                  </span>
-                  <Slider
-                    className="review-seek"
-                    min={0}
-                    max={playerDuration > 0 ? playerDuration : 1}
-                    step={0.1}
-                    value={Math.min(playerCurrent, playerDuration > 0 ? playerDuration : 1)}
-                    disabled={playerDuration === 0}
-                    onChange={(_event, data) => {
-                      seekPlayer(data.value);
-                    }}
-                    aria-label="Позиция воспроизведения"
-                  />
-                  {/* Скрытый движок воспроизведения: управляется панелью выше. */}
-                  <audio
-                    ref={audioRef}
-                    className="review-audio"
-                    preload="metadata"
-                    src={audioUrl}
-                    onTimeUpdate={handleAudioTimeUpdate}
-                    onLoadedMetadata={() => {
-                      const engine = audioRef.current;
-                      if (engine !== null && Number.isFinite(engine.duration)) {
-                        setPlayerDuration(engine.duration);
-                      }
-                    }}
-                    onPlay={() => {
-                      setPlayerPlaying(true);
-                    }}
-                    onPause={handleAudioPause}
-                    onError={() => {
-                      // Формат не проигрался (запасной путь без конвертации).
-                      setAudioUrl(null);
-                    }}
-                  />
-                </div>
-              ) : (
+              {playerPanel ?? (
                 <p className="review-hint">
                   Прослушивание недоступно — сверяйтесь по времени и тексту.
                 </p>
