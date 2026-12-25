@@ -1268,6 +1268,50 @@ def test_fragmented_voices_stay_split_without_large_clusters() -> None:
     assert len(set(clusters[8:])) == 1
 
 
+def test_cluster_region_voices_solo_fragments_join_dominant_voice() -> None:
+    """Соло-запись: главный голос + краевые осколки дают ОДНОГО спикера.
+
+    Воспроизведение живого случая (29-секундная live-запись, 8 «чистых»
+    регионов): взаимные сходства главного голоса 0.53-0.73, две краевые
+    фразы не дотянули среднее сходство до порога 0.56 и открыли свои
+    кластеры.  Профильный минимум «крупного» кластера (8 регионов) при
+    8 регионах отключал приклейку целиком — соло-запись размечалась
+    тремя «спикерами».  Минимум, масштабированный под длину записи, делает
+    главное облако «крупным», а доминирующий голос (≥2/3 регионов) клеит
+    осколки по полу порог−0.10.
+    """
+    dim = 64
+
+    def voice(noise: float, count: int, seed: int) -> np.ndarray:
+        base = np.zeros(dim, dtype=np.float64)
+        base[0] = 1.0
+        rows = [
+            base + np.random.default_rng(seed + i).normal(0.0, noise, dim)
+            for i in range(count)
+        ]
+        return np.asarray(rows, dtype=np.float32)
+
+    main = voice(0.10, 6, 7000)
+    fragments = voice(0.16, 2, 7100)
+    embeddings = np.vstack([main, fragments])
+    clusters = diarization._cluster_region_voices(embeddings, 0.56, min_cluster_size=8)
+    assert set(clusters) == {0}
+
+
+def test_cluster_region_voices_real_second_voice_survives_dominant_glue() -> None:
+    """Доминирующий голос не глотает настоящий второй голос.
+
+    Та же соло-геометрия (6 регионов против 2), но осколки — другой
+    человек: их кластер лежит от главного голоса заведомо ниже пола
+    (порог−0.10), поэтому приклейка его не трогает — два спикера.
+    """
+    main = np.vstack([_voice_vector(0)] * 6).astype(np.float32)
+    second = np.vstack([_voice_vector(1)] * 2).astype(np.float32)
+    embeddings = np.vstack([main, second])
+    clusters = diarization._cluster_region_voices(embeddings, 0.56, min_cluster_size=8)
+    assert len(set(clusters)) == 2
+
+
 def test_longer_file_adapts_threshold_and_merges() -> None:
     """Контроль: 30 регионов (2 голоса × 15) — адаптация спасает дробление."""
     embeddings = _voice_embeddings(15)  # 30 регионов

@@ -885,10 +885,18 @@ def _cluster_region_voices(
             assignment[position] = new_index
         mean = unit[np.asarray(positions, dtype=np.intp)].mean(axis=0)
         centroids.append(mean / max(float(np.linalg.norm(mean)), 1e-12))
+    # Минимум «крупного» кластера масштабируется под длину записи.  Профильный
+    # минимум калибровался на длинных совещаниях (сотни регионов); на короткой
+    # записи — live-сессия, десятки секунд — регионов меньше минимума, «крупных»
+    # кластеров не бывает, и вся приклейка осколков к главному голосу
+    # отключается: соло-запись рвётся на 2-3 «спикера» из-за одной-двух краевых
+    # фраз с шумным коротким эмбеддингом.  На длинных записях (регионов не
+    # меньше 2×min_cluster_size) масштабирование ничего не меняет.
+    effective_min = min(min_cluster_size, max(4, count // 2))
     sizes = [len(positions) for positions in cluster_positions]
-    large = [index for index in range(len(centroids)) if sizes[index] >= min_cluster_size]
+    large = [index for index in range(len(centroids)) if sizes[index] >= effective_min]
 
-    if not large and count >= min_cluster_size and len(centroids) > 1:
+    if not large and count >= effective_min and len(centroids) > 1:
         # Тупик дробления: порог выше внутри-голосового сходства сэмплов, ни
         # один регион не смог присоединиться к синглтону-центроиду, и «крупных»
         # кластеров нет — приклеивание молчит, дробление закрепляется навсегда
@@ -906,7 +914,7 @@ def _cluster_region_voices(
             small = [
                 index
                 for index, positions in enumerate(cluster_positions)
-                if len(positions) < min_cluster_size
+                if len(positions) < effective_min
             ]
             if not small:
                 break
@@ -944,7 +952,7 @@ def _cluster_region_voices(
             centroids.append(mean / max(float(np.linalg.norm(mean)), 1e-12))
         sizes = [len(positions) for positions in cluster_positions]
         large = [
-            index for index in range(len(centroids)) if sizes[index] >= min_cluster_size
+            index for index in range(len(centroids)) if sizes[index] >= effective_min
         ]
     if large:
         # Приклеиваются только совсем мелкие кластеры (не больше половины
@@ -959,7 +967,17 @@ def _cluster_region_voices(
         # регионов, и приклейка возвращала его к ближайшему крупному —
         # кластеру Игоря, собрав одного человека из двух).  Одиночки клеятся
         # как раньше: их связность с самим собой не определена.
-        glue_cap = max(1, min_cluster_size // 2)
+        #
+        # Явно доминирующий голос (не меньше 2/3 всех регионов) меняет правило:
+        # его осколки — одиночки и пары с шумным коротким эмбеддингом, чья
+        # связность (одна попарная цифра) не показательна.  Такой осколок
+        # клеится по полу: сходство с доминирующим голосом не ниже порога
+        # минус допуск (реальный второй голос лежит заведомо ниже, ~0.3-0.4).
+        glue_cap = max(1, effective_min // 2)
+        dominant = next(
+            (index for index in large if sizes[index] * 3 >= 2 * count), None
+        )
+        glue_floor = max(0.30, threshold - 0.10)
         targets: dict[int, int] = {}
         for cluster in range(len(centroids)):
             if sizes[cluster] > glue_cap:
@@ -967,7 +985,11 @@ def _cluster_region_voices(
             target = max(
                 large, key=lambda index: float(centroids[cluster] @ centroids[index])
             )
-            if sizes[cluster] >= 2:
+            similarity = float(centroids[cluster] @ centroids[target])
+            if dominant is not None:
+                if similarity < glue_floor:
+                    continue
+            elif sizes[cluster] >= 2:
                 positions = cluster_positions[cluster]
                 vectors = unit[np.asarray(positions, dtype=np.intp)]
                 piece_sims = vectors @ vectors.T
@@ -975,7 +997,7 @@ def _cluster_region_voices(
                 own = (
                     float(piece_sims.sum()) - piece_size
                 ) / (piece_size * (piece_size - 1))
-                if float(centroids[cluster] @ centroids[target]) < own:
+                if similarity < own:
                     continue
             targets[cluster] = target
         for cluster, target in targets.items():
