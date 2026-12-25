@@ -911,11 +911,10 @@ textarea {
 .job-page {
   display: flex;
   flex-direction: column;
-  /* Высота окна минус паддинги main-inner. min-height, а не height: если
-     содержимое (тулбар + минимальная панель результата) не влезает, страница
-     растёт и окно прокручивается, но нижний паддинг main-inner остаётся —
-     карточка не прилипает к границе окна. При обычных размерах страница
-     ровно во вьюпорт, прокрутка остаётся внутри панели результата. */
+  /* Страница растёт вместе с содержимым, прокрутка — только общая
+     (.main-area).  min-height добивает короткую страницу до вьюпорта, чтобы
+     карточка не заканчивалась посреди окна; нижний паддинг main-inner виден
+     в самом низу общей прокрутки. */
   min-height: calc(100dvh - var(--page-pad-top) - var(--page-pad-bottom));
 }
 
@@ -998,19 +997,18 @@ textarea {
 
 .job-transcript-panel {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   flex-direction: column;
-  /* В пределах страницы: панель занимает остаток высоты, а не растягивает
-     окно — исчезает двойная прокрутка (окно + текст саммари).  Пол ниже
-     тулбара съедает ~40px, поэтому пол занижен: при высоте окна от ~730px
-     страница всё ещё умещается целиком (см. .job-page min-height). */
+  /* Панель растёт вместе с содержимым: длинная расшифровка целиком
+     разворачивается вниз, прокрутка — только общая (.main-area).
+     min-height удерживает карточку заметной при пустом результате
+     (см. .job-page min-height). */
   min-height: 260px;
-  max-height: 100%;
 }
 
 .job-transcript {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   align-items: stretch;
   min-height: 0;
 }
@@ -1025,6 +1023,10 @@ textarea {
 .job-transcript textarea {
   flex: 1 1 auto;
   align-self: stretch;
+  /* Растёт по содержимому без внутренней прокрутки: скроллит вся страница.
+     Fallback — прежний скролл внутри поля, если field-sizing не поддержан
+     (WebView2 старше Chromium 123). */
+  field-sizing: content;
   height: auto;
   min-height: 0;
   max-height: none;
@@ -1042,9 +1044,7 @@ textarea {
 
 /* Formatted summary shown in place of the textarea when «Саммари» is picked. */
 .summary-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
+  flex: 1 1 auto;
   padding: 14px 16px 16px;
 }
 
@@ -1061,10 +1061,9 @@ textarea {
 
 .review-pane {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 12px;
-  min-height: 0;
   margin: 14px 16px 16px;
 }
 
@@ -1223,8 +1222,7 @@ textarea {
 
 /* В режиме «По спикерам» панель — главное содержимое проверки. */
 .review-speakers-main {
-  flex: 1;
-  min-height: 0;
+  flex: 1 1 auto;
 }
 
 /* Свернутая панель — одна строка над списком фрагментов; развернутая
@@ -1358,24 +1356,21 @@ textarea {
   gap: 4px;
 }
 
-/* В режиме «По спикерам» список карточек — главное содержимое: занимает
-   всё место под плеером, а не 40vh, как в режиме списка отрывков. */
+/* В режиме «По спикерам» список карточек — главное содержимое: растёт
+   вниз вместе со страницей, а не 40vh, как в режиме списка отрывков. */
 .review-speakers-list-main {
-  flex: 1;
-  min-height: 0;
+  flex: 1 1 auto;
   max-height: none;
 }
 
 .review-list {
-  flex: 1;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-height: 0;
   margin: 0;
   padding: 0;
   list-style: none;
-  overflow-y: auto;
 }
 
 .review-item {
