@@ -519,6 +519,14 @@ def diarize_transcription(
         segment.as_dict() if isinstance(segment, SpeechSegment) else dict(segment)
         for segment in segments
     ]
+    # Перезапуск — переразметка с нуля: метки прошлого прогона хранятся в
+    # job.segments.  У live-задач у сегментов нет токенов, поэтому
+    # _split_at_speaker_turns их не режет, и в голосовании
+    # (segment.get("speaker") or best_label) старая метка побеждала свежие
+    # регионы: перезапуск воспроизводил прежнюю разметку и не давал
+    # кластеризации исправить ошибку.
+    for item in segment_dicts:
+        item["speaker"] = None
     repo_id, model_path = _resolve_diarization(
         diarize_model, diarize_model_path, models_dir
     )

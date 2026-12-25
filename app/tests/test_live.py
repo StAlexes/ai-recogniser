@@ -355,6 +355,43 @@ def test_create_live_job_builds_done_job(tmp_path: Path) -> None:
     assert job.source_path is not None
     assert Path(job.source_path).is_file()
     assert not recording.exists()
+    assert job.audio_format == "wav"
+
+
+def test_create_live_job_keeps_recording_container(tmp_path: Path) -> None:
+    """MP3-запись не переименовывается в input.wav.
+
+    Запись live-сессии — MP3 (ffmpeg-кодирование); задача, переименованная в
+    input.wav, показывала в UI формат «Wav», хотя контейнер MP3.
+    """
+    paths = AppPaths(
+        root=tmp_path,
+        data=tmp_path,
+        models=tmp_path / "models",
+        cache=tmp_path / "cache",
+        logs=tmp_path / "logs",
+        results=tmp_path / "results",
+        temp=tmp_path / "temp",
+        bin=tmp_path / "bin",
+        ui=tmp_path / "ui-dist",
+    )
+    paths.ensure()
+    manager = JobManager(paths, lambda: Settings())
+
+    recording = tmp_path / "rec.mp3"
+    recording.write_bytes(b"")
+    job = manager.create_live_job(
+        recording=recording,
+        filename="Запись с микрофона 2026-12-25 12-00-00.mp3",
+        model_id="gigaam-v4-e2e-ctc",
+        duration_s=12.0,
+        elapsed_s=0.4,
+        segments=[{"start_s": 0.0, "end_s": 12.0, "text": "тест", "speaker": None}],
+        text="тест",
+    )
+    assert job.audio_format == "mp3"
+    assert Path(job.source_path or "").name == "input.mp3"
+    assert Path(job.source_path or "").is_file()
 
 
 def test_create_live_job_runs_auto_diarization(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

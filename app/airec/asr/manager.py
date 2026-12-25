@@ -966,7 +966,8 @@ class JobManager:
     ) -> Job:
         """Создать задачу из live-сессии: распознавание уже готово.
 
-        Запись (WAV) кладётся в рабочую папку задачи, как загруженный файл;
+        Запись кладётся в рабочую папку задачи, как загруженный файл, под
+        реальным контейнером (MP3 обычный случай, WAV — fallback без ffmpeg);
         этап распознавания отмечается готовым, диаризация и саммаризация
         идут по обычным правилам автоконвейера (настройки «Диаризация» и
         «Автоматически запускать суммаризацию»).
@@ -977,7 +978,9 @@ class JobManager:
         work_dir.mkdir(parents=True, exist_ok=True)
         source: Path | None = None
         if recording is not None:
-            source = work_dir / "input.wav"
+            # Формат задачи — суффикс записи: MP3-запись, переименованная в
+            # input.wav, показывалась в UI как «Wav», хотя контейнер MP3.
+            source = work_dir / f"input{recording.suffix.lower() or '.wav'}"
             shutil.move(str(recording), source)
         job = Job(
             id=job_id,

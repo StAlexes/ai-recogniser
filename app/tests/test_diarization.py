@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from airec.asr import diarization
+from airec.asr import service as asr_service
 from airec.asr.service import _resolve_diarization
 from airec.models.manifest import find_model, load_manifest, manifest_dir
 
@@ -1484,6 +1485,50 @@ def test_relabel_regions_by_voice_passes_region_levels(monkeypatch) -> None:
     assert len(levels) == captured["count"] == 16
     expected = [-6.02 if index % 2 == 0 else -26.02 for index in range(16)]
     assert np.allclose(levels, expected, atol=0.1)
+
+
+def test_diarize_transcription_resets_previous_speakers(monkeypatch, tmp_path) -> None:
+    """Перезапуск диаризации — переразметка: старые метки сбрасываются.
+
+    Метки прошлого прогона хранятся в job.segments.  У live-задач у сегментов
+    нет токенов, _split_at_speaker_turns их не режет, и в голосовании
+    (segment.get("speaker") or best_label) старая метка побеждала свежие
+    регионы: перезапуск воспроизводил прежнюю разметку (3 «спикера» на
+    соло-записи) и не давал кластеризации исправить ошибку.
+    """
+    captured: dict[str, list[str | None]] = {}
+
+    def fake_diarize_segments(segments, audio, sample_rate, **_kwargs):
+        captured["incoming"] = [item.get("speaker") for item in segments]
+        for item in segments:
+            item["speaker"] = "Спикер 1"
+        return segments
+
+    monkeypatch.setattr(asr_service, "diarize_segments", fake_diarize_segments)
+    monkeypatch.setattr(
+        asr_service,
+        "_resolve_diarization",
+        lambda *_args, **_kwargs: ("onnx-community/pyannote-segmentation-3.0", None),
+    )
+    monkeypatch.setattr(
+        asr_service, "prepare_wav", lambda source, path, ffmpeg=None: (path, 1.0)
+    )
+    monkeypatch.setattr(
+        asr_service,
+        "read_pcm16_mono",
+        lambda path, sample_rate: np.zeros(sample_rate, dtype=np.float32),
+    )
+    segments = [
+        {"start_s": 0.0, "end_s": 0.5, "text": "а", "speaker": "Спикер 2"},
+        {"start_s": 0.5, "end_s": 1.0, "text": "б", "speaker": "Спикер 3"},
+    ]
+
+    result = asr_service.diarize_transcription(
+        tmp_path / "src.wav", segments, work_dir=tmp_path
+    )
+
+    assert captured["incoming"] == [None, None]
+    assert [item.speaker for item in result] == ["Спикер 1", "Спикер 1"]
 
 
 class NoisyShortSpeakerEmbedding:
