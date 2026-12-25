@@ -60,10 +60,32 @@ def test_vad_settings_defaults_and_bounds() -> None:
     settings = Settings()
 
     assert settings.vad_enabled is True
+    # GigaAM VAD — модель по умолчанию (набор GigaAM v4); Silero — запасная.
+    assert settings.vad_model == "gigaam-vad"
     assert settings.vad_max_segment_s == 30
 
     with pytest.raises(ValidationError):
         Settings(vad_max_segment_s=1000)
+
+
+def test_asr_defaults_and_language_setting() -> None:
+    """Дефолт — GigaAM v4 e2e CTC; язык нужен только Multilingual v2."""
+    settings = Settings()
+
+    assert settings.asr_model == "gigaam-v4-e2e-ctc"
+    assert settings.asr_language == "auto"
+
+
+def test_legacy_asr_default_migrates_to_v4() -> None:
+    """Старый дефолт v3 переезжает на v4; явный выбор другой модели не трогаем."""
+    migrated = Settings.model_validate({"asr_model": "gigaam-v3-e2e-ctc"})
+    assert migrated.asr_model == "gigaam-v4-e2e-ctc"
+
+    explicit = Settings.model_validate({"asr_model": "gigaam-v4-e2e-rnnt"})
+    assert explicit.asr_model == "gigaam-v4-e2e-rnnt"
+
+    other = Settings.model_validate({"asr_model": "gigaam-multilingual-ctc"})
+    assert other.asr_model == "gigaam-multilingual-ctc"
 
 
 def test_legacy_settings_fields_migrate() -> None:

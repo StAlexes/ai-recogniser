@@ -157,6 +157,7 @@ def load_se(
         try:
             import onnxruntime as ort
             from onnx_asr.loader import Manager
+            from onnx_asr.model_specs import create_se_resolver
         except ImportError as exc:
             raise DiarizationError(
                 "Компоненты диаризации не установлены. Переустановите приложение."
@@ -178,11 +179,18 @@ def load_se(
             cpu_threads or "auto",
         )
         try:
-            manager = Manager(sess_options=session_options, providers=["CPUExecutionProvider"])
+            manager = Manager(
+                onnx_config={
+                    "sess_options": session_options,
+                    "providers": ["CPUExecutionProvider"],
+                }
+            )
             if local_dir is not None:
-                se = manager.create_se(repo, local_dir=local_dir)
+                # Локальная папка из настройки «кастомная модель»: файлы
+                # берутся только из неё (offline), repo_id не нужен.
+                se = manager.create_se(create_se_resolver(local_dir=local_dir))
             else:
-                se = manager.create_se(repo)
+                se = manager.create_se(create_se_resolver(repo_id=repo))
         except Exception as exc:  # model download/read/init errors
             raise DiarizationError(f"Не удалось загрузить модель диаризации: {exc}") from exc
 

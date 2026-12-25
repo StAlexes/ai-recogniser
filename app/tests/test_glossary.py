@@ -25,12 +25,13 @@ from airec.glossary.select import (
 from airec.glossary.store import (
     GlossaryDuplicateError,
     GlossarySourceError,
-    GlossaryValidationError,
     GlossaryStore,
+    GlossaryValidationError,
 )
 from airec.glossary.xlsx import read_xlsx_rows
 from airec.llm.providers import LLMProvider
 from airec.llm.summary import Summarizer
+
 
 # --------------------------------------------------------------------------- #
 # Хранилище

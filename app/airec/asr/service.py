@@ -18,19 +18,30 @@ from airec.asr.vad import (
     DEFAULT_MIN_SILENCE_MS,
     DEFAULT_SPEECH_PAD_MS,
     DEFAULT_THRESHOLD,
+    DEFAULT_VAD_MODEL,
     SAMPLE_RATE,
     SHORT_AUDIO_SECONDS,
     SpeechSegment,
     VadError,
     join_segments,
+    load_vad_with_fallback,
     segment_and_recognize,
 )
 from airec.models.manifest import find_model, load_manifest, manifest_dir
 
 log = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "gigaam-v3-e2e-ctc"
+# GigaAM v4 e2e CTC: the same speed class as the previous v3 e2e CTC default
+# (single-pass CTC decode), with the newer Zapformer encoder — better WER for
+# Russian and English at a comparable size (int8 ~250 MB).  RNN-T heads
+# («максимальное качество») and Multilingual v2 (21 языков) are catalogue
+# options; the settings default is the CTC variant.
+DEFAULT_MODEL = "gigaam-v4-e2e-ctc"
 QUANTIZATION = "int8"
+
+# Only the Multilingual v2 models take a language hint (e.g. "ru", "ru-en",
+# "auto"); v4 ru/en models ignore the kwarg, so it is not sent to them.
+MULTILINGUAL_MODEL_MARKER = "multilingual-v2"
 
 # Used only when Silero VAD cannot be loaded.  60 s is well below GigaAM's
 # fixed positional limit (~200 s), so a long file still gets transcribed.
@@ -160,12 +171,25 @@ def _resolve_diarization(
     return repo_id, None
 
 
+def _language_kwargs(model_id: str, language: str) -> dict[str, Any]:
+    """Recognition kwargs carrying the language hint for Multilingual v2.
+
+    ``language`` — код из настройки (``auto``/``ru``/``ru-en``/…); «auto» —
+    режим автоопределения, совпадает с поведением по умолчанию, поэтому явно
+    не передаётся.  Модели v4 (ru/en) язык не принимают — kwarg им не идёт.
+    """
+    if MULTILINGUAL_MODEL_MARKER in model_id and language and language != "auto":
+        return {"language": language}
+    return {}
+
+
 def _recognize_fixed_windows(
     model: Any,
     wav_path: Path,
     notify: ProgressCallback,
     *,
     window_s: float = FALLBACK_WINDOW_SECONDS,
+    language_kwargs: dict[str, Any] | None = None,
 ) -> tuple[str, tuple[SpeechSegment, ...]]:
     """Fallback for a missing VAD model: cut the WAV into fixed windows."""
     audio = read_pcm16_mono(wav_path, sample_rate=SAMPLE_RATE)
@@ -187,7 +211,7 @@ def _recognize_fixed_windows(
             f"Распознавание сегментов: {index}",
         )
         chunk = audio[int(offset * SAMPLE_RATE) : int(end * SAMPLE_RATE)]
-        text = model.recognize(chunk, sample_rate=SAMPLE_RATE)
+        text = model.recognize(chunk, sample_rate=SAMPLE_RATE, **(language_kwargs or {}))
         cleaned = text.strip() if isinstance(text, str) else ""
         if cleaned:
             texts.append(cleaned)
@@ -207,11 +231,13 @@ def transcribe(
     progress: ProgressCallback | None = None,
     stage_progress: StageProgressCallback | None = None,
     vad_enabled: bool = True,
+    vad_model: str = DEFAULT_VAD_MODEL,
     vad_max_segment_s: float = DEFAULT_MAX_SEGMENT_S,
     vad_min_silence_ms: float = DEFAULT_MIN_SILENCE_MS,
     vad_speech_pad_ms: float = DEFAULT_SPEECH_PAD_MS,
     vad_threshold: float = DEFAULT_THRESHOLD,
     vad_min_speech_duration_ms: int = 250,
+    asr_language: str = "auto",
     diarize_enabled: bool = False,
     diarize_threshold: float = 0.70,
     diarize_model: str = "",
@@ -236,6 +262,7 @@ def transcribe(
     notify = progress or (lambda _value, _phase: None)
     stage_notify = stage_progress or (lambda _stage, _value, _phase: None)
     started = time.perf_counter()
+    language_kwargs = _language_kwargs(model_id, asr_language)
 
     def recognition_progress(value: float, phase: str) -> None:
         notify(value, phase)
@@ -260,11 +287,18 @@ def transcribe(
         if vad_enabled and (duration is None or duration > SHORT_AUDIO_SECONDS):
             recognition_progress(0.28, "Нарезка по сегментам")
             try:
+                vad_adapter, vad_name = load_vad_with_fallback(
+                    vad_model, cpu_threads, models_dir
+                )
+                if vad_name != vad_model:
+                    log.warning(
+                        "VAD %s unavailable, using %s for %s", vad_model, vad_name, source.name
+                    )
                 collected: list[SpeechSegment] = []
                 for segment in segment_and_recognize(
                     model,
                     wav_path,
-                    cpu_threads=cpu_threads,
+                    vad_adapter,
                     max_segment_s=vad_max_segment_s,
                     min_silence_ms=vad_min_silence_ms,
                     speech_pad_ms=vad_speech_pad_ms,
@@ -279,7 +313,12 @@ def transcribe(
                     recognition_progress(value, f"Распознавание сегментов: {len(collected)}")
                 segments = tuple(collected)
                 used_vad = True
-                log.info("VAD segmentation: %d segments for %s", len(segments), source.name)
+                log.info(
+                    "VAD segmentation (%s): %d segments for %s",
+                    vad_name,
+                    len(segments),
+                    source.name,
+                )
             except VadError as exc:
                 log.warning("VAD unavailable, using fixed windows: %s", exc)
             except Exception as exc:  # fall back instead of failing the whole job
@@ -290,7 +329,7 @@ def transcribe(
         elif duration is not None and duration > FALLBACK_WINDOW_SECONDS:
             recognition_progress(0.3, "Распознавание по окнам")
             text, segments = _recognize_fixed_windows(
-                model, wav_path, recognition_progress
+                model, wav_path, recognition_progress, language_kwargs=language_kwargs
             )
         else:
             recognition_progress(0.4, "Распознавание")
@@ -301,7 +340,7 @@ def transcribe(
                 # several speakers, and the (independent) diarization stage
                 # cuts it at the turns afterwards.
                 timed = model.with_timestamps().recognize(
-                    str(wav_path), channel="mean"
+                    str(wav_path), channel="mean", **language_kwargs
                 )
                 text = timed.text
                 tokens = list(timed.tokens or [])

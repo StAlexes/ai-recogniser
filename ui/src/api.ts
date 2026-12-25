@@ -17,6 +17,8 @@ export interface Settings {
   context_menu_enabled: boolean;
   keep_extracted_audio: boolean;
   asr_model: string;
+  /** Язык для GigaAM Multilingual v2: auto | ru | ru-en | … (у остальных моделей не используется). */
+  asr_language: string;
   llm_model: string;
   /** Последняя модель на каждого провайдера саммари (возвращает при переключении). */
   llm_model_by_provider?: Record<string, string>;
@@ -40,6 +42,8 @@ export interface Settings {
   /** Какой словарь терминов подсказывать саммари: all | none | set:<id>. */
   summary_glossary: string;
   vad_enabled: boolean;
+  /** Модель VAD: gigaam-vad (по умолчанию) или silero. */
+  vad_model: string;
   vad_max_segment_s: number;
   diarize_enabled: boolean;
   diarize_model: string;

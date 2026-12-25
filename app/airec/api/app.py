@@ -14,8 +14,8 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from airec.api import jobs, models, system
 from airec.api import glossary as glossary_api
+from airec.api import jobs, models, system
 from airec.api import llm as llm_api
 from airec.api import models as models_api
 from airec.api import settings as settings_api

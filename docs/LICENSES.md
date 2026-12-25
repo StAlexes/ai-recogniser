@@ -37,9 +37,13 @@ AI Recogniser распространяется по лицензии MIT (см. 
 
 | Модель | Лицензия | Использование |
 |---|---|---|
-| GigaAM v3 e2e CTC (ai-sage / salute-developers) | MIT | основная ASR-модель, 214 МБ int8, скачивается при первом запуске |
+| GigaAM v4 e2e CTC (salute-developers, ONNX-порт `istupakov/gigaam-v4-onnx`) | MIT | **основная ASR-модель по умолчанию**, 250 МБ int8, скачивается при первом запуске |
+| GigaAM v4 e2e RNN-T (ONNX-порт `istupakov/gigaam-v4-onnx`) | MIT | ASR «максимальное качество», в каталоге моделей |
+| GigaAM Multilingual v2 e2e RNN-T (ONNX-порт `istupakov/gigaam-multilingual-v2-onnx`) | MIT | ASR на 21 язык, в каталоге моделей |
+| GigaAM v3 e2e CTC (ai-sage / salute-developers) | MIT | прежняя основная модель, остаётся в каталоге для совместимости |
 | GigaAM Multilingual CTC (istupakov) | MIT | опциональный ASR для RU/EN/KK/KY/UZ, в каталоге моделей |
-| Silero VAD v5 (ONNX, `istupakov/silero-vad-onnx`) | MIT | нарезка длинных записей; ~2 МБ, скачивается при первом длинном файле |
+| GigaAM VAD (ONNX-порт `istupakov/gigaam-vad-onnx`) | MIT | нарезка длинных записей по умолчанию; ~8 МБ, скачивается при первом длинном файле |
+| Silero VAD v5 (ONNX, `istupakov/silero-vad-onnx`) | MIT | запасная нарезка (выбор в настройках, автоподмена GigaAM VAD); ~2 МБ |
 | PyAnnote Segmentation 3.0 (`onnx-community/pyannote-segmentation-3.0`, ONNX) | MIT | диаризация по умолчанию: end-to-end разметка границ и перекрытий; ~6 МБ, скачивается при первом запуске |
 | WeSpeaker VoxCeleb ResNet34, ONNX | Apache-2.0 | эмбеддинги спикеров для разделения голосов по тембру в связке с PyAnnote; ~27 МБ |
 | multilingual-e5 | MIT | эмбеддинги базы знаний (план; интеграция удалена в 0.4.37) |

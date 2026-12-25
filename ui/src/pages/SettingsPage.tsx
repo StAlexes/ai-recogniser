@@ -428,6 +428,50 @@ export function SettingsPage({
   }
   const asrLabel =
     asrOptions.find((option) => option.value === currentAsr)?.label ?? currentAsr;
+  // Язык распознавания нужен только моделям Multilingual v2: остальные
+  // (v4, v3) всегда работают с русским и английским.
+  const isMultilingualAsr = currentAsr.includes('multilingual-v2');
+  const languageOptions: Array<{ value: string; label: string }> = [
+    { value: 'auto', label: 'Определять автоматически' },
+    { value: 'ru', label: 'Русский' },
+    { value: 'en', label: 'Английский' },
+    { value: 'ru-en', label: 'Русский + английский' },
+    { value: 'kk', label: 'Казахский' },
+    { value: 'ky', label: 'Киргизский' },
+    { value: 'uz', label: 'Узбекский' },
+    { value: 'be', label: 'Белорусский' },
+    { value: 'ba', label: 'Башкирский' },
+    { value: 'tt', label: 'Татарский' },
+    { value: 'tk', label: 'Туркменский' },
+    { value: 'az', label: 'Азербайджанский' },
+    { value: 'ka', label: 'Грузинский' },
+    { value: 'hy', label: 'Армянский' },
+    { value: 'tg', label: 'Таджикский' },
+    { value: 'ro', label: 'Румынский' },
+    { value: 'de', label: 'Немецкий' },
+    { value: 'fr', label: 'Французский' },
+    { value: 'es', label: 'Испанский' },
+    { value: 'it', label: 'Итальянский' },
+    { value: 'pt', label: 'Португальский' },
+    { value: 'nl', label: 'Нидерландский' },
+    { value: 'pl', label: 'Польский' },
+  ];
+  const currentLanguage = settings?.asr_language ?? 'auto';
+  if (!languageOptions.some((option) => option.value === currentLanguage)) {
+    languageOptions.unshift({ value: currentLanguage, label: currentLanguage });
+  }
+
+  // VAD-модель: GigaAM VAD — новый детектор из набора GigaAM v4 (точнее
+  // отделяет речь от шума); Silero — прежний вариант, остаётся запасным.
+  const vadOptions: Array<{ value: string; label: string }> = [
+    { value: 'gigaam-vad', label: 'GigaAM VAD (рекомендуется)' },
+    { value: 'silero', label: 'Silero VAD' },
+  ];
+  const currentVad = settings?.vad_model ?? 'gigaam-vad';
+  if (currentVad !== '' && !vadOptions.some((option) => option.value === currentVad)) {
+    vadOptions.unshift({ value: currentVad, label: currentVad });
+  }
+  const vadLabel = vadOptions.find((option) => option.value === currentVad)?.label ?? currentVad;
 
   // LLM models: locally downloaded GGUF files plus models already installed
   // in the user's Ollama instance.
@@ -826,6 +870,39 @@ export function SettingsPage({
                 </div>
               </div>
 
+              {isMultilingualAsr ? (
+                <div className="settings-row">
+                  <div className="settings-row-text">
+                    <span className="settings-label">Язык записи</span>
+                    <span className="settings-hint">
+                      Для GigaAM Multilingual v2: один язык, пара (например
+                      «русский + английский») или автоопределение.
+                    </span>
+                  </div>
+                  <div className="settings-control settings-control-model">
+                    <Dropdown
+                      aria-label="Язык записи"
+                      value={
+                        languageOptions.find((option) => option.value === currentLanguage)
+                          ?.label ?? currentLanguage
+                      }
+                      selectedOptions={[settings.asr_language]}
+                      onOptionSelect={(_event, data) => {
+                        if (data.optionValue !== undefined) {
+                          update({ asr_language: data.optionValue });
+                        }
+                      }}
+                    >
+                      {languageOptions.map((option) => (
+                        <Option key={option.value} value={option.value}>
+                          {option.label}
+                        </Option>
+                      ))}
+                    </Dropdown>
+                  </div>
+                </div>
+              ) : null}
+
               <div className="settings-row">
                 <div className="settings-row-text">
                   <span className="settings-label">Нарезка по сегментам (VAD)</span>
@@ -846,29 +923,60 @@ export function SettingsPage({
               </div>
 
               {settings.vad_enabled ? (
-                <div className="settings-row">
-                  <div className="settings-row-text">
-                    <span className="settings-label">Максимальная длина сегмента</span>
-                    <span className="settings-hint">
-                      От 5 до 120 секунд. Слишком длинные сегменты распознаются хуже.
-                    </span>
+                <>
+                  <div className="settings-row">
+                    <div className="settings-row-text">
+                      <span className="settings-label">Модель VAD</span>
+                      <span className="settings-hint">
+                        GigaAM VAD точнее отделяет речь от шума и музыки — длинные
+                        записи распознаются лучше. Если модель недоступна,
+                        автоматически используется Silero.
+                      </span>
+                    </div>
+                    <div className="settings-control settings-control-model">
+                      <Dropdown
+                        aria-label="Модель VAD"
+                        value={vadLabel}
+                        selectedOptions={[settings.vad_model]}
+                        onOptionSelect={(_event, data) => {
+                          if (data.optionValue !== undefined) {
+                            update({ vad_model: data.optionValue });
+                          }
+                        }}
+                      >
+                        {vadOptions.map((option) => (
+                          <Option key={option.value} value={option.value}>
+                            {option.label}
+                          </Option>
+                        ))}
+                      </Dropdown>
+                    </div>
                   </div>
-                  <div className="settings-control settings-control-num">
-                    <Input
-                      type="number"
-                      min={5}
-                      max={120}
-                      aria-label="Максимальная длина сегмента, секунды"
-                      value={String(settings.vad_max_segment_s)}
-                      onChange={(_event, data) => {
-                        const parsed = Number.parseInt(data.value, 10);
-                        if (Number.isFinite(parsed)) {
-                          update({ vad_max_segment_s: Math.min(120, Math.max(5, parsed)) });
-                        }
-                      }}
-                    />
+
+                  <div className="settings-row">
+                    <div className="settings-row-text">
+                      <span className="settings-label">Максимальная длина сегмента</span>
+                      <span className="settings-hint">
+                        От 5 до 120 секунд. Слишком длинные сегменты распознаются хуже.
+                      </span>
+                    </div>
+                    <div className="settings-control settings-control-num">
+                      <Input
+                        type="number"
+                        min={5}
+                        max={120}
+                        aria-label="Максимальная длина сегмента, секунды"
+                        value={String(settings.vad_max_segment_s)}
+                        onChange={(_event, data) => {
+                          const parsed = Number.parseInt(data.value, 10);
+                          if (Number.isFinite(parsed)) {
+                            update({ vad_max_segment_s: Math.min(120, Math.max(5, parsed)) });
+                          }
+                        }}
+                      />
+                    </div>
                   </div>
-                </div>
+                </>
               ) : null}
 
               <div className="settings-row">

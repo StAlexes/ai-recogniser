@@ -32,7 +32,14 @@ class Settings(BaseModel):
 
     keep_extracted_audio: bool = False
 
-    asr_model: str = "gigaam-v3-e2e-ctc"
+    # GigaAM v4 e2e CTC — модель по умолчанию (Zapformer, RU/EN, пунктуация и
+    # нормализация «из коробки», int8 ~250 МБ).  RNN-T («максимальное
+    # качество») и Multilingual v2 (21 язык) — варианты в каталоге моделей.
+    asr_model: str = "gigaam-v4-e2e-ctc"
+    # Язык распознавания для моделей GigaAM Multilingual v2: "auto" (определять
+    # автоматически), один язык ("ru") или пара ("ru-en").  Для остальных
+    # моделей настройка не используется.
+    asr_language: str = "auto"
     llm_model: str = "auto"
     # Последняя модель на каждого провайдера саммари: при переключении
     # «Где считать саммари» UI возвращает каждому провайдеру его собственное
@@ -85,9 +92,13 @@ class Settings(BaseModel):
     # (колонка jobs.summary_glossary).
     summary_glossary: str = "all"
 
-    # Long recordings are split into speech segments with Silero VAD.  The
-    # segment cap is deliberately far below GigaAM's positional limit (~200 s).
+    # Long recordings are split into speech segments by a voice activity
+    # detector.  The default is the GigaAM VAD (the detector of the GigaAM v4
+    # pipeline itself); Silero VAD v5 stays available as a choice and is used
+    # automatically when the GigaAM VAD cannot be loaded.  The segment cap is
+    # deliberately far below GigaAM's positional limit (~400 s for v4).
     vad_enabled: bool = True
+    vad_model: str = "gigaam-vad"
     vad_max_segment_s: int = Field(default=30, ge=5, le=120)
 
     # Speaker diarization: label VAD segments with speaker names (optional,
@@ -145,6 +156,11 @@ class Settings(BaseModel):
             "wespeaker-voxceleb-resnet293-LM",
         }:
             data["diarize_model"] = "pyannote-segmentation-3.0"
+        # Дефолтная ASR-модель переехала на GigaAM v4: у кого в настройках
+        # остался старый дефолт v3 — переводим на v4, осознанный выбор другой
+        # модели не трогаем.
+        if data.get("asr_model") == "gigaam-v3-e2e-ctc":
+            data["asr_model"] = "gigaam-v4-e2e-ctc"
         return data
 
     @model_validator(mode="after")

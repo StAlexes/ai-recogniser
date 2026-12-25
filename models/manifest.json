@@ -1,6 +1,91 @@
 {
   "models": [
     {
+      "id": "gigaam-v4-e2e-ctc",
+      "kind": "asr",
+      "title": "GigaAM v4 — распознавание речи (рекомендуется)",
+      "repo": "istupakov/gigaam-v4-onnx",
+      "filename": "v4_ctc.int8.onnx",
+      "url": "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/main/v4_ctc.int8.onnx",
+      "size_bytes": 250327515,
+      "sha256": "",
+      "license": "MIT",
+      "note": "Новое поколение GigaAM: точнее v3 при той же скорости. Русский и английский, пунктуация, регистр и числа «из коробки». Модель по умолчанию.",
+      "purpose": "расшифровка",
+      "extra_files": [
+        {
+          "url": "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/main/config.json",
+          "filename": "config.json"
+        },
+        {
+          "url": "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/main/v4_ctc_e2e_vocab.txt",
+          "filename": "v4_ctc_e2e_vocab.txt"
+        }
+      ]
+    },
+    {
+      "id": "gigaam-v4-e2e-rnnt",
+      "kind": "asr",
+      "title": "GigaAM v4 RNN-T — максимальное качество",
+      "repo": "istupakov/gigaam-v4-onnx",
+      "filename": "v4_rnnt_encoder.int8.onnx",
+      "url": "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/main/v4_rnnt_encoder.int8.onnx",
+      "size_bytes": 249687548,
+      "sha256": "",
+      "license": "MIT",
+      "note": "Та же модель v4 с RNN-T-декодером: точнее CTC, но распознавание медленнее. Русский и английский, пунктуация и нормализация.",
+      "purpose": "расшифровка",
+      "extra_files": [
+        {
+          "url": "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/main/config.json",
+          "filename": "config.json"
+        },
+        {
+          "url": "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/main/v4_rnnt_e2e_decoder.int8.onnx",
+          "filename": "v4_rnnt_e2e_decoder.int8.onnx"
+        },
+        {
+          "url": "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/main/v4_rnnt_e2e_joint.int8.onnx",
+          "filename": "v4_rnnt_e2e_joint.int8.onnx"
+        },
+        {
+          "url": "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/main/v4_rnnt_e2e_vocab.txt",
+          "filename": "v4_rnnt_e2e_vocab.txt"
+        }
+      ]
+    },
+    {
+      "id": "gigaam-multilingual-v2-e2e-rnnt",
+      "kind": "asr",
+      "title": "GigaAM Multilingual v2 — 21 язык",
+      "repo": "istupakov/gigaam-multilingual-v2-onnx",
+      "filename": "multilingual_v2_rnnt_encoder.int8.onnx",
+      "url": "https://huggingface.co/istupakov/gigaam-multilingual-v2-onnx/resolve/main/multilingual_v2_rnnt_encoder.int8.onnx",
+      "size_bytes": 796124069,
+      "sha256": "",
+      "license": "MIT",
+      "note": "21 язык (RU, EN, DE, FR, ES, IT, PL и другие), пунктуация и нормализация, автоопределение языка. Тяжелее и медленнее v4 — выбор для записей не на русском.",
+      "purpose": "расшифровка",
+      "extra_files": [
+        {
+          "url": "https://huggingface.co/istupakov/gigaam-multilingual-v2-onnx/resolve/main/config.json",
+          "filename": "config.json"
+        },
+        {
+          "url": "https://huggingface.co/istupakov/gigaam-multilingual-v2-onnx/resolve/main/multilingual_v2_rnnt_e2e_decoder.int8.onnx",
+          "filename": "multilingual_v2_rnnt_e2e_decoder.int8.onnx"
+        },
+        {
+          "url": "https://huggingface.co/istupakov/gigaam-multilingual-v2-onnx/resolve/main/multilingual_v2_rnnt_e2e_joint.int8.onnx",
+          "filename": "multilingual_v2_rnnt_e2e_joint.int8.onnx"
+        },
+        {
+          "url": "https://huggingface.co/istupakov/gigaam-multilingual-v2-onnx/resolve/main/multilingual_v2_rnnt_e2e_vocab.txt",
+          "filename": "multilingual_v2_rnnt_e2e_vocab.txt"
+        }
+      ]
+    },
+    {
       "id": "gigaam-v3-e2e-ctc",
       "kind": "asr",
       "title": "GigaAM v3 — распознавание речи",
@@ -20,6 +105,25 @@
         {
           "url": "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/main/v3_e2e_ctc_vocab.txt",
           "filename": "v3_e2e_ctc_vocab.txt"
+        }
+      ]
+    },
+    {
+      "id": "gigaam-vad",
+      "kind": "vad",
+      "title": "GigaAM VAD — нарезка длинных записей",
+      "repo": "istupakov/gigaam-vad-onnx",
+      "filename": "vad.onnx",
+      "url": "https://huggingface.co/istupakov/gigaam-vad-onnx/resolve/main/vad.onnx",
+      "size_bytes": 8052755,
+      "sha256": "",
+      "license": "MIT",
+      "note": "Собственный детектор речи из набора GigaAM v4: точнее отделяет речь от шума и музыки, длинные записи распознаются лучше. Используется по умолчанию; Silero остаётся запасным вариантом.",
+      "purpose": "нарезка по паузам",
+      "extra_files": [
+        {
+          "url": "https://huggingface.co/istupakov/gigaam-vad-onnx/resolve/main/config.json",
+          "filename": "config.json"
         }
       ]
     },

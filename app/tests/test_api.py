@@ -238,7 +238,12 @@ def test_models_catalog(tmp_path: Path) -> None:
         response = client.get("/api/v1/models", headers={"Authorization": f"Bearer {TOKEN}"})
         assert response.status_code == 200
         ids = {item["id"] for item in response.json()["items"]}
+        # GigaAM v4 — новая линейка по умолчанию; v3 остаётся для совместимости.
+        assert "gigaam-v4-e2e-ctc" in ids
+        assert "gigaam-v4-e2e-rnnt" in ids
+        assert "gigaam-multilingual-v2-e2e-rnnt" in ids
         assert "gigaam-v3-e2e-ctc" in ids
+        assert "gigaam-vad" in ids
 
 
 def test_llm_devices_parses_list_devices_output(

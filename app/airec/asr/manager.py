@@ -59,7 +59,7 @@ from airec.asr.vad import DEFAULT_MIN_SILENCE_MS, DEFAULT_SPEECH_PAD_MS, DEFAULT
 from airec.core.config import Settings
 from airec.core.db import Database
 from airec.core.paths import AppPaths
-from airec.glossary.store import GlossarySourceError, GlossaryValidationError
+from airec.glossary.store import GlossarySourceError
 
 log = logging.getLogger(__name__)
 
@@ -1233,11 +1233,13 @@ class JobManager:
                 progress=progress,
                 stage_progress=stage_progress,
                 vad_enabled=settings.vad_enabled,
+                vad_model=settings.vad_model,
                 vad_max_segment_s=settings.vad_max_segment_s,
                 vad_min_silence_ms=vad_min_silence_ms,
                 vad_speech_pad_ms=vad_speech_pad_ms,
                 vad_threshold=vad_threshold,
                 vad_min_speech_duration_ms=vad_min_speech_ms,
+                asr_language=settings.asr_language,
                 # Diarization is an independent stage; the recognition worker
                 # must never block on it so it can be stopped/restarted alone.
                 diarize_enabled=False,

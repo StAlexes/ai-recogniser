@@ -10,8 +10,8 @@ from airec.glossary.store import (
     GlossaryDuplicateError,
     GlossaryError,
     GlossarySourceError,
-    GlossaryValidationError,
     GlossaryStore,
+    GlossaryValidationError,
 )
 
 __all__ = [

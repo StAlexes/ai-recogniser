@@ -45,3 +45,7 @@ desktop.ini
 
 # DirectML test venv
 .venv-dml/
+
+# Local analysis workspaces (session artifacts, WAV dumps)
+.sverk/
+.zcode/

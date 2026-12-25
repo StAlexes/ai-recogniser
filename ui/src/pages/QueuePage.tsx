@@ -708,9 +708,9 @@ export function QueuePage({ onAuthError, onOpenJob }: QueuePageProps) {
 
 
       <div className="info-grid">
-        <InfoCard tone="brand" icon={<SparkleRegular fontSize={18} />} title="GigaAM v3 · 214 МБ">
-          Русский язык, пунктуация и нормализация из коробки. Длинные записи делятся по
-          паузам речи, чтобы распознавание не спотыкалось.
+        <InfoCard tone="brand" icon={<SparkleRegular fontSize={18} />} title="GigaAM v4 · 250 МБ">
+          Русский и английский, пунктуация и нормализация из коробки. Длинные записи делятся
+          по паузам речи, чтобы распознавание не спотыкалось.
         </InfoCard>
         <InfoCard
           tone="teal"
