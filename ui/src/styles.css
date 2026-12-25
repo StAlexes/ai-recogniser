@@ -1078,9 +1078,39 @@ textarea {
   min-height: 36px;
 }
 
-.review-play-main {
+/* Кнопка play — круглая с заливкой фирменным цветом, как в современных
+   плеерах; иконка белая и в покое, и при наведении.  Селекторы скоуплены под
+   .review-player: базовый .review-play объявлен ниже по файлу и при равной
+   специфичности перебивал бы фон и цвет (в т.ч. hover). */
+.review-player .review-play-main {
   flex: none;
-  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  color: #ffffff;
+  background-color: var(--colorBrandBackground, #0f6cbd);
+  box-shadow: 0 1px 4px rgba(15, 108, 189, 0.35);
+  transition: background-color 0.12s ease, transform 0.12s ease;
+}
+
+.review-player .review-play-main:hover:not(:disabled) {
+  color: #ffffff;
+  background-color: var(--colorBrandBackgroundPressed, #0c5aa1);
+  transform: scale(1.05);
+}
+
+.review-player .review-play-main:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.review-player .review-play-main:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .review-clock {
@@ -1092,9 +1122,60 @@ textarea {
   white-space: nowrap;
 }
 
+/* Ползунок позиции — нативный range с полной перерисовкой: тонкая скруглённая
+   дорожка, пройденная часть залита фирменным цветом (доля приходит из React
+   в --seek-fill), бегунок — маленький круг, оживающий при наведении. */
 .review-seek {
+  -webkit-appearance: none;
+  appearance: none;
   flex: 1;
   min-width: 0;
+  height: 18px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.review-seek::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--colorBrandBackground, #0f6cbd) var(--seek-fill, 0%),
+    var(--colorNeutralStroke2, #d1d1d1) var(--seek-fill, 0%)
+  );
+}
+
+.review-seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border: none;
+  border-radius: 50%;
+  /* Центрирование на 4px дорожке: (4 - 12) / 2. */
+  margin-top: -4px;
+  background-color: var(--colorBrandBackground, #0f6cbd);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.review-seek:hover:not(:disabled)::-webkit-slider-thumb,
+.review-seek:active:not(:disabled)::-webkit-slider-thumb {
+  transform: scale(1.25);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.3);
+}
+
+.review-seek:focus-visible {
+  outline: none;
+}
+
+.review-seek:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--colorBrandBackground2, rgba(15, 108, 189, 0.25));
+}
+
+.review-seek:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 /* Скрытый движок воспроизведения под кастомной панелью. */

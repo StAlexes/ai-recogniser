@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import {
   Badge,
   Button,
@@ -9,7 +9,6 @@ import {
   MessageBarBody,
   Option,
   ProgressBar,
-  Slider,
   Spinner,
   Textarea,
 } from '@fluentui/react-components';
@@ -347,6 +346,9 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
   const [playerCurrent, setPlayerCurrent] = useState(0);
   const [playerDuration, setPlayerDuration] = useState(0);
   const [playerPlaying, setPlayerPlaying] = useState(false);
+  // Доля пройденного пути для заливки дорожки ползунка (0…100).
+  const playerFillPercent =
+    playerDuration > 0 ? Math.min(100, (playerCurrent / playerDuration) * 100) : 0;
   const reviewListRef = useRef<HTMLUListElement | null>(null);
   // Какие ошибки этапов уже показаны верхним уведомлением — чтобы опрос не
   // дублировал одну и ту же плашку каждые пару секунд.
@@ -1452,17 +1454,21 @@ export function JobPage({ jobId, onBack, onAuthError }: JobPageProps) {
           {' / '}
           {playerDuration > 0 ? formatClock(playerDuration) : '—:—'}
         </span>
-        <Slider
+        {/* Нативный range вместо Fluent Slider: полный контроль над стилем —
+            тонкая дорожка с залитой пройденной частью и круглый бегунок. */}
+        <input
           className="review-seek"
+          type="range"
           min={0}
           max={playerDuration > 0 ? playerDuration : 1}
           step={0.1}
           value={Math.min(playerCurrent, playerDuration > 0 ? playerDuration : 1)}
           disabled={playerDuration === 0}
-          onChange={(_event, data) => {
-            seekPlayer(data.value);
+          onChange={(event) => {
+            seekPlayer(Number(event.currentTarget.value));
           }}
           aria-label="Позиция воспроизведения"
+          style={{ '--seek-fill': `${playerFillPercent}%` } as CSSProperties}
         />
         {/* Скрытый движок воспроизведения: управляется панелью выше. */}
         <audio
