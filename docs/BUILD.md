@@ -11,6 +11,8 @@ dist\
   AI Recogniser <версия>\
     AI Recogniser.exe    # оболочка + точка входа ядра, без консоли
     _internal\           # CPython, библиотеки, UI, иконки, ASR, .NET-сборки WebView2
+    bin\                 # ffmpeg.exe/ffprobe.exe и DLL (LGPL-сборка BtbN, см. ниже)
+    CHANGELOG.md         # история версий — едет вместе с программой
     version.json         # версия, дата сборки, git-коммит и статус дерева
 ```
 
@@ -26,9 +28,9 @@ One-folder выбран осознанно: при one-file PyInstaller расп
 а дочерний процесс ядра распаковывал бы его второй раз. Для архитектуры «shell + core worker»
 это заметно увеличивает старт и расход диска. Готовый установщик сможет упаковать эту папку.
 
-Текущий размер сборки (0.4.28, 2026-12-11): **`AI Recogniser.exe` ~14.8 МБ**, `_internal`
-**~127 МБ** (755 файлов). Модель GigaAM (~250 МБ) в поставку не входит и скачивается при
-первом распознавании.
+Текущий размер сборки (0.7.12, 2026-12-26): **`AI Recogniser.exe` ~15 МБ**, `_internal`
+**~128 МБ**, `bin\` с FFmpeg **~180 МБ**. Модель GigaAM (~250 МБ) в поставку не входит и
+скачивается при первом распознавании.
 
 ## Требования к сборочной машине
 
@@ -137,7 +139,7 @@ $smoke = Join-Path $env:TEMP "airec-exe-smoke"
 Remove-Item -Recurse -Force $smoke -ErrorAction SilentlyContinue
 $env:AIREC_DATA_DIR = $smoke
 $out = Join-Path $env:TEMP "airec-smoke-out.txt"
-$exe = ".\dist\AI Recogniser 0.4.28\AI Recogniser.exe"
+$exe = ".\dist\AI Recogniser 0.7.12\AI Recogniser.exe"
 $p = Start-Process -FilePath $exe `
     -ArgumentList "--smoke-test" -Wait -PassThru `
     -RedirectStandardOutput $out
@@ -146,7 +148,7 @@ Get-Content $out -Encoding utf8
 ```
 
 В текущей сборке JSON печатается в stdout, например
-`{"ok": true, "port": 12120, "version": "0.4.28", "ui_built": true}`; тот же результат
+`{"ok": true, "port": 12120, "version": "0.7.12", "ui_built": true}`; тот же результат
 пишется в `<data>\logs\shell.log`. Используйте `Start-Process -Wait`, потому что GUI-exe,
 запущенный через `&`, не всегда дожидается завершения в PowerShell. Подставьте свою версию:
 папка сборки называется `dist\AI Recogniser <версия>`.
@@ -161,7 +163,7 @@ $data = Join-Path $env:TEMP "airec-exe-run"
 Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $data | Out-Null
 $env:AIREC_DATA_DIR = $data
-$dist = ".\dist\AI Recogniser 0.4.28"
+$dist = ".\dist\AI Recogniser 0.7.12"
 $core = Start-Process -FilePath "$dist\AI Recogniser.exe" `
     -ArgumentList "--core-worker", "--port", "8766", "--no-auth" `
     -WorkingDirectory $dist -PassThru

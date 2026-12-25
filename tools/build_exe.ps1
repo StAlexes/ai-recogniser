@@ -106,6 +106,16 @@ if (-not (Test-Path $Exe)) {
     throw "Build finished but exe is missing: $Exe"
 }
 
+# --- Ship the changelog with the build ------------------------------------- #
+# История версий едет вместе с программой: пользователь видит, что изменилось,
+# без доступа к репозиторию.
+$Changelog = Join-Path $Root "CHANGELOG.md"
+if (Test-Path $Changelog) {
+    Copy-Item -Path $Changelog -Destination (Join-Path $VersionedDist "CHANGELOG.md") -Force
+} else {
+    Write-Host "CHANGELOG.md not found - skipped."
+}
+
 # --- Bundle the cached FFmpeg build into dist\bin -------------------------- #
 # FFmpeg is not part of the PyInstaller bundle: the app downloads the LGPL
 # build (BtbN, checksum-verified) on first non-WAV file.  Each released build
